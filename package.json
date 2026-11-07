@@ -1,0 +1,30 @@
+{
+  "name": "@uilo/cli-rules",
+  "version": "0.1.0",
+  "description": "Uilo 规则与组件结构校验",
+  "type": "module",
+  "bin": {
+    "uilo-rules": "./src/cli.mjs"
+  },
+  "exports": {
+    ".": "./src/cli.mjs"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@uilo/lint-config": "^0.1.0",
+    "eslint": "^9.17.0",
+    "prettier": "^3.4.2"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@9.15.0",
+  "prettier": "@uilo/lint-config/prettier"
+}
