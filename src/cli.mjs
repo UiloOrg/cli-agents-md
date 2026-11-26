@@ -21,6 +21,24 @@ const hasUiloComponent = (dir) => {
   }
 };
 
+if (command === 'check-i18n') {
+  const { checkI18n } = await import('./i18n.mjs');
+  const failures = [];
+  const isComponent = componentMode || hasUiloComponent(componentRoot);
+  const count = checkI18n({
+    root: isComponent ? componentRoot : root,
+    component: isComponent,
+    report: (message) => failures.push(message),
+  });
+  if (failures.length) {
+    for (const failure of failures) console.error(`- ${failure}`);
+    console.error(`\n国际化检查：失败 ${failures.length} 项`);
+    process.exit(1);
+  }
+  console.log(`国际化检查：通过（${count} 个组件）`);
+  process.exit(0);
+}
+
 if (command === 'check-sub-components') {
   const { checkSubComponents } = await import('./sub-components.mjs');
   const failures = [];
@@ -97,6 +115,12 @@ if (hasUiloComponent(root)) {
     root,
     component: true,
     requireSpec: false,
+    report: (message) => failures.push(message),
+  });
+  const { checkI18n } = await import('./i18n.mjs');
+  checkI18n({
+    root,
+    component: true,
     report: (message) => failures.push(message),
   });
 }

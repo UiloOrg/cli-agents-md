@@ -5,7 +5,7 @@
 
 ## 差异
 
-- 定位：规则与组件结构校验命令行（`uilo-rules check`、`uilo-rules check-sub-components`）。
+- 定位：规则与组件结构校验命令行（`uilo-rules check`、`uilo-rules check-sub-components`、`uilo-rules check-i18n`）。
 - 命令：`pnpm install`、`pnpm test`、`pnpm lint`
 
 ## 强制读取
