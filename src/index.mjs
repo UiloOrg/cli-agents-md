@@ -566,7 +566,6 @@ const readOptions = (argv, root) => {
 const INDEX_BEGIN = '<!-- RULES-INDEX:BEGIN -->';
 const INDEX_END = '<!-- RULES-INDEX:END -->';
 
-const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const indexOrder = (rule) =>
   `${rule.scope === 'public' ? 0 : rule.scope === 'project' ? 1 : 2}:${rule.read === 'required' ? 0 : 1}:${rule.id}`;
@@ -661,20 +660,24 @@ const writeText = (file, text) => {
   fs.renameSync(tmp, file);
 };
 
-const readIndexSection = (file) => {
-  if (!fs.existsSync(file)) return null;
-  const pattern = new RegExp(`${escapeRegExp(INDEX_BEGIN)}[\\s\\S]*?${escapeRegExp(INDEX_END)}`);
-  const match = fs.readFileSync(file, 'utf8').match(pattern);
-  return match ? match[0] : null;
+export const readOptional = (file) => {
+  try {
+    return fs.readFileSync(file, 'utf8').trim();
+  } catch {
+    return '';
+  }
+};
+
+export const composeAgents = (root, rules) => {
+  const project = readOptional(path.join(root, 'AGENTS.project.md'));
+  const local = readOptional(path.join(root, 'AGENTS.local.md'));
+  const section = buildIndexSection(rules, root);
+  return [project, local, section].filter(Boolean).join('\n\n') + '\n';
 };
 
 export const writeAgentsIndex = (root, rules, file) => {
   const target = path.resolve(root, file || 'AGENTS.md');
-  const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
-  const section = buildIndexSection(rules, root);
-  const pattern = new RegExp(`${escapeRegExp(INDEX_BEGIN)}[\\s\\S]*?${escapeRegExp(INDEX_END)}`);
-  const next = pattern.test(current) ? current.replace(pattern, section) : `${current.trimEnd()}\n\n${section}\n`;
-  writeText(target, next.endsWith('\n') ? next : `${next}\n`);
+  writeText(target, composeAgents(root, rules));
   return target;
 };
 
@@ -682,11 +685,13 @@ const cmdCheck = (root, options) => {
   const indexFile = path.resolve(root, options.value('--file') || 'AGENTS.md');
   const { rules } = collectRules(root, { stateDir: options.stateDir, includeLocal: false, useCache: false });
   const errors = [];
-  const actual = readIndexSection(indexFile);
+  const actual = fs.existsSync(indexFile) ? fs.readFileSync(indexFile, 'utf8') : '';
   if (!actual) {
-    errors.push(`${path.relative(root, indexFile)}: 缺少规则索引区块（运行 pnpm rules:index --write）`);
-  } else if (actual !== buildIndexSection(rules, root)) {
-    errors.push(`${path.relative(root, indexFile)}: 规则索引与规则源不一致（运行 pnpm rules:index --write）`);
+    console.log(`提示：${path.relative(root, indexFile)} 未生成，运行 uilo-rules index --write`);
+    return 0;
+  }
+  if (actual !== composeAgents(root, rules)) {
+    errors.push(`${path.relative(root, indexFile)}: 产物与规则源不一致（运行 uilo-rules index --write）`);
   }
   if (errors.length) {
     for (const error of errors) console.error(`- ${error}`);

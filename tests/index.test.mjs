@@ -415,7 +415,7 @@ test('index --write 生成常驻索引，元数据变更后 check 失败', () =>
     );
     const stale = run(['index', '--check']);
     assert.equal(stale.status, 1);
-    assert.match(stale.stderr, /规则索引与规则源不一致/);
+    assert.match(stale.stderr, /产物与规则源不一致/);
 
     assert.equal(run(['index', '--write']).status, 0);
     assert.equal(run(['index', '--check']).status, 0);

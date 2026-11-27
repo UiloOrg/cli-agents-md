@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { buildIndexSection, collectRules, writeAgentsIndex } from './index.mjs';
+import { collectRules, composeAgents, writeAgentsIndex } from './index.mjs';
 
 export const discoverRuleRoots = (root, { maxDepth = 6 } = {}) => {
   const found = [];
@@ -21,14 +21,6 @@ export const discoverRuleRoots = (root, { maxDepth = 6 } = {}) => {
   };
   walk(path.join(root, 'packages'), 0);
   return found;
-};
-
-const INDEX_PATTERN = /<!-- RULES-INDEX:BEGIN -->[\s\S]*?<!-- RULES-INDEX:END -->/;
-
-const readIndexSection = (file) => {
-  if (!fs.existsSync(file)) return null;
-  const match = fs.readFileSync(file, 'utf8').match(INDEX_PATTERN);
-  return match ? match[0] : null;
 };
 
 const readJson = (file) => {
@@ -107,12 +99,16 @@ const syncRepo = (repo, rel, ctx) => {
     fail(`${rel} 未解析到规则（检查 docs/agents 挂载）`);
     return;
   }
+  if (!fs.existsSync(path.join(repo, 'AGENTS.project.md'))) {
+    fail(`${rel} 缺少 AGENTS.project.md（规则正文源）`);
+    return;
+  }
   const agentsFile = path.join(repo, 'AGENTS.md');
-  const actual = readIndexSection(agentsFile);
-  const expected = buildIndexSection(rules, repo);
+  const actual = fs.existsSync(agentsFile) ? fs.readFileSync(agentsFile, 'utf8') : '';
+  const expected = composeAgents(repo, rules);
   if (actual === expected) return;
   if (options.mode === 'check') {
-    fail(`${rel}/AGENTS.md ${actual ? '规则索引与规则源不一致' : '缺少规则索引区块'}`);
+    fail(`${rel}/AGENTS.md ${actual ? '产物与规则源不一致' : '缺少产物（运行 uilo-rules index --write）'}`);
     return;
   }
   if (!options.dryRun) writeAgentsIndex(repo, rules);

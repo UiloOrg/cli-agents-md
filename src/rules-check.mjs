@@ -289,10 +289,6 @@ export function runRulesCheck(options = {}) {
   const isRuleRoot = fs.existsSync(rulesDir);
   const themeRoot = isRuleRoot ? rulesDir : agentsDir;
 
-  if (fs.existsSync(path.join(root, 'AGENTS.local.md'))) {
-    fail('AGENTS.local.md 已弃用：本机规则迁移到 docs/agents.local/');
-  }
-
   if (!fs.existsSync(agents)) {
     fail('AGENTS.md 不存在');
   } else {
