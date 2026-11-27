@@ -148,7 +148,6 @@ const publicRoot = (root) => {
 const deriveId = (root, file, scope) => {
   const rel = path.relative(root, file).split(path.sep).join('/');
   if (rel === 'AGENTS.md') return 'AGENTS';
-  if (rel === 'AGENTS.local.md') return 'local/AGENTS';
   const prefixes = ['docs/agents/', 'docs/uilo-rules/', 'docs/agents.project/', 'docs/agents.local/'];
   const prefix = prefixes.find((item) => rel.startsWith(item));
   const base = (prefix ? rel.slice(prefix.length) : rel).replace(/\.md$/, '');
