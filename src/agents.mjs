@@ -1,0 +1,159 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { buildIndexSection, collectRules, writeAgentsIndex } from './index.mjs';
+
+export const discoverRuleRoots = (root, { maxDepth = 6 } = {}) => {
+  const found = [];
+  const walk = (dir, depth) => {
+    if (depth > maxDepth || !fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === 'node_modules' || entry.name === '.git') continue;
+      if (entry.name === 'docs' || entry.name === 'dist' || entry.name === 'coverage') continue;
+      const sub = path.join(dir, entry.name);
+      if (fs.existsSync(path.join(sub, 'docs', 'agents')) && fs.existsSync(path.join(sub, '.git'))) {
+        found.push(path.relative(root, sub).split(path.sep).join('/'));
+      }
+      walk(sub, depth + 1);
+    }
+  };
+  walk(path.join(root, 'packages'), 0);
+  return found;
+};
+
+const INDEX_PATTERN = /<!-- RULES-INDEX:BEGIN -->[\s\S]*?<!-- RULES-INDEX:END -->/;
+
+const readIndexSection = (file) => {
+  if (!fs.existsSync(file)) return null;
+  const match = fs.readFileSync(file, 'utf8').match(INDEX_PATTERN);
+  return match ? match[0] : null;
+};
+
+const readJson = (file) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+};
+
+const declaredPaths = (repo) => {
+  const file = path.join(repo, '.gitmodules');
+  if (!fs.existsSync(file)) return new Set();
+  return new Set(
+    [...fs.readFileSync(file, 'utf8').matchAll(/^\s*path\s*=\s*(.+)$/gm)].map((m) => m[1].trim()),
+  );
+};
+
+const checkStandaloneMounts = (repo, rel, fail) => {
+  const declared = declaredPaths(repo);
+  const agentsDir = path.join(repo, 'docs', 'agents');
+  for (const entry of fs.readdirSync(agentsDir, { withFileTypes: true })) {
+    if (entry.name === 'AGENTS.md') continue;
+    const abs = path.join(agentsDir, entry.name);
+    let stat;
+    try {
+      stat = fs.statSync(abs);
+    } catch {
+      continue;
+    }
+    if (!stat.isDirectory()) continue;
+    const posix = `docs/agents/${entry.name}`;
+    if (!declared.has(posix)) fail(`${rel}/${posix} 未在 .gitmodules 注册为规则 submodule`);
+  }
+};
+
+const checkRuleScripts = (pkg, rel, fail) => {
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+  if (!deps['@uilo/cli-rules']) {
+    fail(`${rel} 缺少 devDependency @uilo/cli-rules（独立 clone 无法校验规则）`);
+  }
+  const scripts = Object.values(pkg.scripts || {});
+  if (!scripts.some((value) => /uilo-rules|node\s+src\/cli\.mjs/.test(String(value)))) {
+    fail(`${rel} 缺少 scripts.test:rules / rules:check（uilo-rules）`);
+  }
+};
+
+const checkPackage = (repo, rel, fail, warn) => {
+  if (rel === 'packages/cli/packages/rules') return;
+  const pkgFile = path.join(repo, 'package.json');
+  if (!fs.existsSync(pkgFile)) {
+    if (!fs.existsSync(path.join(repo, 'Cargo.toml')))
+      fail(`${rel} 缺少 package.json / Cargo.toml`);
+    return;
+  }
+  const pkg = readJson(pkgFile);
+  if (!pkg) {
+    fail(`${rel}/package.json 无法解析`);
+    return;
+  }
+  checkRuleScripts(pkg, rel, fail);
+  if (!fs.existsSync(path.join(repo, 'pnpm-lock.yaml'))) {
+    warn(`${rel} 缺少 pnpm-lock.yaml（发布前须补齐）`);
+  }
+};
+
+const syncRepo = (repo, rel, ctx) => {
+  const { options, fail, warn, actions } = ctx;
+  if (!fs.existsSync(path.join(repo, 'docs', 'agents'))) return;
+  if (rel !== '.') {
+    checkPackage(repo, rel, fail, warn);
+    checkStandaloneMounts(repo, rel, fail);
+  }
+  const { rules } = collectRules(repo, { useCache: false });
+  if (rules.length === 0) {
+    fail(`${rel} 未解析到规则（检查 docs/agents 挂载）`);
+    return;
+  }
+  const agentsFile = path.join(repo, 'AGENTS.md');
+  const actual = readIndexSection(agentsFile);
+  const expected = buildIndexSection(rules, repo);
+  if (actual === expected) return;
+  if (options.mode === 'check') {
+    fail(`${rel}/AGENTS.md ${actual ? '规则索引与规则源不一致' : '缺少规则索引区块'}`);
+    return;
+  }
+  if (!options.dryRun) writeAgentsIndex(repo, rules);
+  actions.push(`${actual ? '更新' : '写入'}规则索引 ${rel}/AGENTS.md`);
+};
+
+export function runAgents({ root, mode = 'write', dryRun = false, strict = false } = {}) {
+  const failures = [];
+  const warnings = [];
+  const actions = [];
+  const fail = (message) => failures.push(message);
+  const warn = (message) => warnings.push(message);
+  const repos = ['.', ...discoverRuleRoots(root)];
+
+  for (const rel of repos) {
+    syncRepo(path.resolve(root, rel), rel, { options: { mode, dryRun }, fail, warn, actions });
+  }
+
+  if (strict) {
+    failures.push(...warnings);
+    warnings.length = 0;
+  }
+  return { failures, warnings, actions };
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isMain) {
+  const args = new Set(process.argv.slice(2));
+  const mode = args.has('--check') ? 'check' : 'write';
+  const dryRun = args.has('--dry-run');
+  const strict = args.has('--strict');
+  const result = runAgents({ root: process.cwd(), mode, dryRun, strict });
+
+  for (const action of result.actions) console.log(`${dryRun ? '[dry-run] ' : ''}${action}`);
+  for (const warning of result.warnings) console.log(`警告：${warning}`);
+  for (const failure of result.failures) console.error(`失败：${failure}`);
+
+  const label = mode === 'check' ? '校验子库规则索引' : '同步子库规则索引';
+  console.log(
+    `\n${label}：${result.failures.length === 0 ? '通过' : '失败'}；失败 ${result.failures.length} 项，警告 ${result.warnings.length} 项${result.actions.length ? `，处理 ${result.actions.length} 项` : ''}。`,
+  );
+  if (result.failures.length > 0) process.exit(1);
+}

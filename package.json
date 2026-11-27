@@ -17,7 +17,8 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "test": "node --test tests/*.test.mjs",
-    "ci": "uilo-ci"
+    "ci": "uilo-ci",
+    "test:rules": "node src/cli.mjs validate && node src/cli.mjs check-rules && node src/cli.mjs index --check && node src/cli.mjs check"
   },
   "devDependencies": {
     "@uilo/lint-config": "^0.1.0",
@@ -35,7 +36,6 @@
     "url": "https://github.com/UiloOrg/cli-rules.git"
   },
   "publishConfig": {
-    "registry": "http://localhost:4873",
     "access": "restricted"
   }
 }

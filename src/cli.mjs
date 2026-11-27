@@ -21,6 +21,44 @@ const hasUiloComponent = (dir) => {
   }
 };
 
+if (['index', 'validate', 'plan', 'mark', 'ensure', 'cache'].includes(command)) {
+  const { runRulesCommand } = await import('./index.mjs');
+  process.exit(runRulesCommand(command, args, root));
+}
+
+if (command === 'agents') {
+  const { runAgents } = await import('./agents.mjs');
+  const flags = new Set(args);
+  const mode = flags.has('--write') ? 'write' : 'check';
+  const result = runAgents({
+    root,
+    mode,
+    dryRun: flags.has('--dry-run'),
+    strict: flags.has('--strict'),
+  });
+  if (flags.has('--dry-run')) {
+    for (const action of result.actions) console.log(`[dry-run] ${action}`);
+  }
+  for (const warning of result.warnings) console.log(`警告：${warning}`);
+  for (const failure of result.failures) console.error(`失败：${failure}`);
+  const label = mode === 'check' ? '子库规则索引校验' : '子库规则索引同步';
+  console.log(
+    `\n${label}：${result.failures.length === 0 ? '通过' : '失败'}；失败 ${result.failures.length} 项，警告 ${result.warnings.length} 项。`,
+  );
+  process.exit(result.failures.length === 0 ? 0 : 1);
+}
+
+if (command === 'check-rules') {
+  const { runRulesCheck } = await import('./rules-check.mjs');
+  const { failures, warnings } = runRulesCheck({ root });
+  for (const message of warnings) console.log(`警告：${message}`);
+  for (const message of failures) console.error(`失败：${message}`);
+  console.log(
+    `\n规则文件检查：${failures.length === 0 ? '通过' : '失败'}；失败 ${failures.length} 项，警告 ${warnings.length} 项。`,
+  );
+  process.exit(failures.length === 0 ? 0 : 1);
+}
+
 if (command === 'check-i18n') {
   const { checkI18n } = await import('./i18n.mjs');
   const failures = [];
