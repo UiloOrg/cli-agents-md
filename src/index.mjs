@@ -378,9 +378,10 @@ const validateSkillFrontmatter = (root, rule, errors) => {
 
 export function validateRules(root, { stateDir, includeLocal = true } = {}) {
   const { rules, missing, legacy } = collectRules(root, { stateDir, includeLocal, useCache: false });
+  const isLocal = (file) => file.startsWith('docs/agents.local/');
   const errors = [
-    ...missing.map((file) => `${file}: 缺少 frontmatter`),
-    ...legacy.map((file) => `${file}: 旧格式规则，缺少 frontmatter`),
+    ...missing.filter((file) => !isLocal(file)).map((file) => `${file}: 缺少 frontmatter`),
+    ...legacy.filter((file) => !isLocal(file)).map((file) => `${file}: 旧格式规则，缺少 frontmatter`),
   ];
   const seen = new Set();
   const names = new Set();
