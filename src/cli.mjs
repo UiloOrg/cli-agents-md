@@ -120,11 +120,12 @@ if (!fs.existsSync(path.join(root, 'docs/agents/AGENTS.md'))) {
 }
 
 const checkComponent = (dir, label) => {
-  for (const required of ['AGENTS.md', 'src/i18n/en-US.json', 'tests']) {
+  for (const required of ['AGENTS.md', 'tests']) {
     if (!fs.existsSync(path.join(dir, required))) {
       failures.push(`${label} 缺少 ${required}`);
     }
   }
+  if (!fs.existsSync(path.join(dir, 'src/i18n/en-US.json'))) return;
   const examplesDir = path.join(dir, 'examples');
   if (!fs.existsSync(examplesDir)) return;
   for (const file of fs.readdirSync(examplesDir)) {

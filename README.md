@@ -20,5 +20,6 @@ uilo-rules check-i18n --root .
 uilo-rules check-i18n --component packages/kit/packages/data/carousel
 ```
 
-- 组件校验项：`AGENTS.md`、`src/i18n/en-US.json`、`tests`、中文示例必须有 `.en-US.vue`。
+- 默认校验 `zh-CN`/`en-US`；`package.json` 的 `uilo.i18n` 可配置单语言或多语言（数组第一项固定为源语言 `zh-CN`），`false` 跳过。
+- 组件校验项：扁平点分 key、`meta`、配置语言的语言包与示例文件、非源语言覆盖源语言 key 且无空值；非源语言允许多 `props/slots/events/examples` 文档 key。
 - `--root` 指定仓库根，默认当前目录。

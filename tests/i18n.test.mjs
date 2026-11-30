@@ -24,7 +24,10 @@ const write = async (file, content) => {
 
 const writeJson = (file, data) => write(file, `${JSON.stringify(data, null, 2)}\n`);
 
-async function writeComponent(root, { zh, en, examples = true, i18n = true } = {}) {
+async function writeComponent(
+  root,
+  { zh, en, files = {}, examples = true, exampleLocales = ['en-US'], i18n = true } = {},
+) {
   await writeJson(join(root, 'package.json'), {
     name: '@uilo/kit-foo',
     version: '0.0.0',
@@ -32,12 +35,17 @@ async function writeComponent(root, { zh, en, examples = true, i18n = true } = {
   });
   if (zh !== undefined) await writeJson(join(root, 'src/i18n/zh-CN.json'), zh);
   if (en !== undefined) await writeJson(join(root, 'src/i18n/en-US.json'), en);
+  for (const [locale, data] of Object.entries(files)) {
+    await writeJson(join(root, 'src/i18n', `${locale}.json`), data);
+  }
   if (examples) {
     await write(join(root, 'examples/BasicDemo.vue'), '<template><p>中文示例</p></template>\n');
-    await write(
-      join(root, 'examples/BasicDemo.en-US.vue'),
-      '<template><p>English demo</p></template>\n',
-    );
+    for (const locale of exampleLocales) {
+      await write(
+        join(root, 'examples', `BasicDemo.${locale}.vue`),
+        '<template><p>English demo</p></template>\n',
+      );
+    }
   }
 }
 
@@ -116,6 +124,98 @@ test('缺少中文 meta 标题时报错', async () => {
     await writeComponent(root, { zh, en: META_EN });
     const failures = run(root);
     assert.ok(failures.some((message) => message.includes('meta.title')));
+  });
+});
+
+test('配置单语言时只校验该语言，不要求英文示例', async () => {
+  await withTemp(async (root) => {
+    await writeComponent(root, { zh: META, i18n: 'zh-CN', exampleLocales: [] });
+    assert.deepEqual(run(root), []);
+  });
+});
+
+test('对象配置单语言通过', async () => {
+  await withTemp(async (root) => {
+    await writeComponent(root, {
+      zh: META,
+      i18n: { locales: ['zh-CN'] },
+      exampleLocales: [],
+    });
+    assert.deepEqual(run(root), []);
+  });
+});
+
+test('配置多语言时按全部语言校验，示例与 key 需齐全', async () => {
+  await withTemp(async (root) => {
+    const ja = {
+      'meta.title': '例',
+      'meta.description': '説明',
+      'examples.BasicDemo': '基本',
+    };
+    await writeComponent(root, {
+      files: { 'zh-CN': META, 'en-US': META_EN, 'ja-JP': ja },
+      i18n: ['zh-CN', 'en-US', 'ja-JP'],
+      exampleLocales: ['en-US', 'ja-JP'],
+    });
+    assert.deepEqual(run(root), []);
+  });
+});
+
+test('语言间 key 缺失、多余与空值时报错', async () => {
+  await withTemp(async (root) => {
+    const en = { ...META_EN, 'extra.key': 'x', 'meta.title': '' };
+    delete en['meta.description'];
+    await writeComponent(root, { zh: META, en });
+    const failures = run(root);
+    assert.ok(failures.some((message) => message.includes('缺少 key meta.description')));
+    assert.ok(failures.some((message) => message.includes('多余 key extra.key')));
+    assert.ok(failures.some((message) => message.includes('空值 meta.title')));
+  });
+});
+
+test('非源语言允许 props/slots/events/examples 文档类额外 key', async () => {
+  await withTemp(async (root) => {
+    const en = {
+      ...META_EN,
+      'props.variant': 'Variants.',
+      'slots.default': 'Content.',
+      'events.click': 'Click.',
+      'examples.ExtraDemo': 'Extra.',
+    };
+    await writeComponent(root, { zh: META, en });
+    assert.deepEqual(run(root), []);
+  });
+});
+
+test('默认仍要求双语语言包', async () => {
+  await withTemp(async (root) => {
+    await writeComponent(root, { zh: META });
+    const failures = run(root);
+    assert.ok(failures.some((message) => message.includes('缺少 src/i18n/en-US.json')));
+  });
+});
+
+test('配置了 uilo.i18n 但缺少 src/i18n 时报错', async () => {
+  await withTemp(async (root) => {
+    await writeComponent(root, { i18n: 'zh-CN', examples: false });
+    const failures = run(root);
+    assert.ok(failures.some((message) => message.includes('缺少 src/i18n 目录')));
+  });
+});
+
+test('语言列表首项不是 zh-CN 时报错', async () => {
+  await withTemp(async (root) => {
+    await writeComponent(root, { en: META_EN, i18n: ['en-US'] });
+    const failures = run(root);
+    assert.ok(failures.some((message) => message.includes('第一项必须是源语言 zh-CN')));
+  });
+});
+
+test('语言列表为空时报错', async () => {
+  await withTemp(async (root) => {
+    await writeComponent(root, { zh: META, i18n: { locales: [] } });
+    const failures = run(root);
+    assert.ok(failures.some((message) => message.includes('非空语言数组')));
   });
 });
 
