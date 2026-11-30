@@ -10,6 +10,7 @@ export const DEFAULT_EXEMPTIONS = new Map([
   ['UInputNumber|UIcon', '数字输入框步进图标，多实例'],
   ['UMenu|UIcon', '菜单项图标，随数据重复'],
   ['UCarousel|UImage', '每个轮播项一张图片，重复实例'],
+  ['UTable|UCheckbox', '表头与每行复选框，重复实例'],
 ]);
 
 const toKey = (name) => name.replace(/^U/, '').replace(/^./, (char) => char.toLowerCase());
