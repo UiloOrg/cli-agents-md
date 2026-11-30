@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { isRulesRepo, RULE_THEME_NAMES } from './index.mjs';
+
 export const headerKeys = ['适用：', '必读级别：', '关键结论：', '验证：'];
 
 export function agentsBodyBytes(text) {
@@ -128,6 +130,16 @@ export function checkGithubTokenRule(root, fail) {
 }
 
 const resolveThemes = (root) => {
+  if (isRulesRepo(root)) {
+    return Object.fromEntries(
+      RULE_THEME_NAMES.filter((theme) =>
+        fs.existsSync(path.join(root, theme, 'README.md')),
+      ).map((theme) => [
+        theme,
+        fs.readdirSync(path.join(root, theme)).filter((f) => f.endsWith('.md') && f !== 'README.md'),
+      ]),
+    );
+  }
   if (fs.existsSync(path.join(root, 'docs', 'uilo-rules'))) return THEMES;
   const agentsDir = path.join(root, 'docs', 'agents');
   if (!fs.existsSync(agentsDir)) return {};
@@ -286,8 +298,9 @@ export function runRulesCheck(options = {}) {
   const agents = path.join(root, 'AGENTS.md');
   const rulesDir = path.join(root, 'docs', 'uilo-rules');
   const agentsDir = path.join(root, 'docs', 'agents');
+  const isRulesSource = isRulesRepo(root);
   const isRuleRoot = fs.existsSync(rulesDir);
-  const themeRoot = isRuleRoot ? rulesDir : agentsDir;
+  const themeRoot = isRulesSource ? root : isRuleRoot ? rulesDir : agentsDir;
 
   if (!fs.existsSync(agents)) {
     fail('AGENTS.md 不存在');
@@ -302,7 +315,7 @@ export function runRulesCheck(options = {}) {
 
   if (isRuleRoot) checkKitSubmodules(root, fail, warn);
 
-  if (!isRuleRoot && !fs.existsSync(path.join(agentsDir, 'AGENTS.md'))) {
+  if (!isRulesSource && !isRuleRoot && !fs.existsSync(path.join(agentsDir, 'AGENTS.md'))) {
     fail('规则未初始化（执行 git submodule update --init --recursive docs/uilo-rules）');
   } else {
     for (const [theme, files] of Object.entries(resolveThemes(root))) {

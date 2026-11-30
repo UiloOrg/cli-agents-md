@@ -137,6 +137,25 @@ const walk = (dir, seen = new Set()) => {
   return output;
 };
 
+export const RULE_THEME_NAMES = [
+  'core',
+  'testing',
+  'frontend',
+  'security',
+  'identity',
+  'release',
+  'desktop',
+  'api',
+];
+
+export const isRulesRepo = (root) => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).name === 'agent-rules';
+  } catch {
+    return false;
+  }
+};
+
 const publicRoot = (root) => {
   const mounted = path.join(root, 'docs/agents');
   const source = path.join(root, 'docs/uilo-rules');
@@ -174,8 +193,12 @@ const writeJson = (file, value) => {
 const candidatesForScope = (root, scope, includeLocal) => {
   const output = [];
   if (scope === 'public') {
-    const dir = publicRoot(root);
-    if (dir) output.push(...walk(dir));
+    if (isRulesRepo(root)) {
+      for (const theme of RULE_THEME_NAMES) output.push(...walk(path.join(root, theme)));
+    } else {
+      const dir = publicRoot(root);
+      if (dir) output.push(...walk(dir));
+    }
   }
   if (scope === 'project') {
     output.push(...walk(path.join(root, 'docs/agents.project')));
