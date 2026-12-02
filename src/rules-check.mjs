@@ -31,6 +31,7 @@ export const THEMES = {
   release: ['发布与更新.md', '运维与发布.md'],
   desktop: ['桌面壳.md'],
   api: ['hub-api.md'],
+  workspace: ['批量操作与子代理并发.md'],
 };
 
 export const GITHUB_TOKEN_SERVICE = 'uilo-github-mcp';
@@ -132,12 +133,14 @@ export function checkGithubTokenRule(root, fail) {
 const resolveThemes = (root) => {
   if (isRulesRepo(root)) {
     return Object.fromEntries(
-      RULE_THEME_NAMES.filter((theme) =>
-        fs.existsSync(path.join(root, theme, 'README.md')),
-      ).map((theme) => [
-        theme,
-        fs.readdirSync(path.join(root, theme)).filter((f) => f.endsWith('.md') && f !== 'README.md'),
-      ]),
+      RULE_THEME_NAMES.filter((theme) => fs.existsSync(path.join(root, theme, 'README.md'))).map(
+        (theme) => [
+          theme,
+          fs
+            .readdirSync(path.join(root, theme))
+            .filter((f) => f.endsWith('.md') && f !== 'README.md'),
+        ],
+      ),
     );
   }
   if (fs.existsSync(path.join(root, 'docs', 'uilo-rules'))) return THEMES;
@@ -205,7 +208,7 @@ const checkLinks = (root, file, label, fail) => {
 const KIT_ALLOWED_PATHS = [
   /^packages\/(basic|form|feedback|layout|navigation|overlay|data)\/[^/]+$/,
   /^packages\/(commons|hooks|functions)\/[^/]+$/,
-  /^docs\/agents\/(core|testing|frontend)$/,
+  /^docs\/agents\/(core|testing|frontend|workspace)$/,
 ];
 
 const checkKitPackageName = (kitDir, rel, fail) => {

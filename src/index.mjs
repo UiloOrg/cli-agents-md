@@ -11,6 +11,7 @@ export const CATEGORIES = [
   'release',
   'desktop',
   'api',
+  'workspace',
 ];
 
 export const TAGS = [
@@ -40,7 +41,15 @@ const REFERENCE_IDS = new Set([
 ]);
 
 const EXCLUDED = new Set(['README.md', 'AGENTS.md']);
-const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', '.vitepress', '.turbo']);
+const SKIP_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  'coverage',
+  '.vitepress',
+  '.turbo',
+]);
 
 const hashText = (text) => crypto.createHash('sha256').update(text).digest('hex');
 
@@ -94,13 +103,21 @@ export function parseFrontmatter(text) {
 
 const normalizeMeta = (meta) => {
   const raw =
-    meta.metadata && typeof meta.metadata === 'object' ? { ...meta, ...meta.metadata } : { ...meta };
+    meta.metadata && typeof meta.metadata === 'object'
+      ? { ...meta, ...meta.metadata }
+      : { ...meta };
   delete raw.metadata;
   if (typeof raw.tags === 'string') {
-    raw.tags = raw.tags.split(',').map((item) => item.trim()).filter(Boolean);
+    raw.tags = raw.tags
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
   }
   if (typeof raw.applies === 'string') {
-    raw.applies = raw.applies.split(',').map((item) => item.trim()).filter(Boolean);
+    raw.applies = raw.applies
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
   }
   if (typeof raw.always === 'string') raw.always = raw.always === 'true';
   return raw;
@@ -146,11 +163,14 @@ export const RULE_THEME_NAMES = [
   'release',
   'desktop',
   'api',
+  'workspace',
 ];
 
 export const isRulesRepo = (root) => {
   try {
-    return JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).name === 'agent-rules';
+    return (
+      JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).name === 'agent-rules'
+    );
   } catch {
     return false;
   }
@@ -167,7 +187,12 @@ const publicRoot = (root) => {
 const deriveId = (root, file, scope) => {
   const rel = path.relative(root, file).split(path.sep).join('/');
   if (rel === 'AGENTS.md') return 'AGENTS';
-  const prefixes = ['docs/agents/', 'docs/uilo-rules/', 'docs/agents.project/', 'docs/agents.local/'];
+  const prefixes = [
+    'docs/agents/',
+    'docs/uilo-rules/',
+    'docs/agents.project/',
+    'docs/agents.local/',
+  ];
   const prefix = prefixes.find((item) => rel.startsWith(item));
   const base = (prefix ? rel.slice(prefix.length) : rel).replace(/\.md$/, '');
   if (scope === 'project') return `project/${base}`;
@@ -343,9 +368,12 @@ const validateShape = (rule, errors) => {
 };
 
 const validateEnums = (rule, errors) => {
-  if (rule.category && !CATEGORIES.includes(rule.category)) errors.push(`${rule.path}: category 非法（${rule.category}）`);
-  if (rule.scope && !SCOPES.includes(rule.scope)) errors.push(`${rule.path}: scope 非法（${rule.scope}）`);
-  if (rule.read && !READS.includes(rule.read)) errors.push(`${rule.path}: read 非法（${rule.read}）`);
+  if (rule.category && !CATEGORIES.includes(rule.category))
+    errors.push(`${rule.path}: category 非法（${rule.category}）`);
+  if (rule.scope && !SCOPES.includes(rule.scope))
+    errors.push(`${rule.path}: scope 非法（${rule.scope}）`);
+  if (rule.read && !READS.includes(rule.read))
+    errors.push(`${rule.path}: read 非法（${rule.read}）`);
   if (rule.applies !== undefined && (!Array.isArray(rule.applies) || rule.applies.length === 0)) {
     errors.push(`${rule.path}: applies 必须是非空数组`);
   }
@@ -400,11 +428,17 @@ const validateSkillFrontmatter = (root, rule, errors) => {
 };
 
 export function validateRules(root, { stateDir, includeLocal = true } = {}) {
-  const { rules, missing, legacy } = collectRules(root, { stateDir, includeLocal, useCache: false });
+  const { rules, missing, legacy } = collectRules(root, {
+    stateDir,
+    includeLocal,
+    useCache: false,
+  });
   const isLocal = (file) => file.startsWith('docs/agents.local/');
   const errors = [
     ...missing.filter((file) => !isLocal(file)).map((file) => `${file}: 缺少 frontmatter`),
-    ...legacy.filter((file) => !isLocal(file)).map((file) => `${file}: 旧格式规则，缺少 frontmatter`),
+    ...legacy
+      .filter((file) => !isLocal(file))
+      .map((file) => `${file}: 旧格式规则，缺少 frontmatter`),
   ];
   const seen = new Set();
   const names = new Set();
@@ -462,7 +496,8 @@ const matchesRule = (rule, options, required) => {
   if (options.scope && rule.scope !== options.scope) return false;
   if (options.category && rule.category !== options.category) return false;
   if (options.tag && !(rule.tags || []).includes(options.tag)) return false;
-  if (options.applies && rule.applies && !matchesApplies(rule.applies, options.applies)) return false;
+  if (options.applies && rule.applies && !matchesApplies(rule.applies, options.applies))
+    return false;
   return matchesStage(rule, options.stage);
 };
 
@@ -555,8 +590,19 @@ const printTable = (rules) => {
     (rule.tags || []).join(','),
     rule.path,
   ]);
-  const header = ['ID', ...(showStatus ? ['STATUS'] : []), 'READ', 'SCOPE', 'CATEGORY', 'TITLE', 'TAGS', 'PATH'];
-  const widths = header.map((cell, index) => Math.max(cell.length, ...rows.map((row) => String(row[index]).length)));
+  const header = [
+    'ID',
+    ...(showStatus ? ['STATUS'] : []),
+    'READ',
+    'SCOPE',
+    'CATEGORY',
+    'TITLE',
+    'TAGS',
+    'PATH',
+  ];
+  const widths = header.map((cell, index) =>
+    Math.max(cell.length, ...rows.map((row) => String(row[index]).length)),
+  );
   const line = (row) => row.map((cell, index) => String(cell).padEnd(widths[index])).join('  ');
   console.log(line(header));
   for (const row of rows) console.log(line(row));
@@ -588,7 +634,6 @@ const readOptions = (argv, root) => {
 
 const INDEX_BEGIN = '<!-- RULES-INDEX:BEGIN -->';
 const INDEX_END = '<!-- RULES-INDEX:END -->';
-
 
 const indexOrder = (rule) =>
   `${rule.scope === 'public' ? 0 : rule.scope === 'project' ? 1 : 2}:${rule.read === 'required' ? 0 : 1}:${rule.id}`;
@@ -639,15 +684,20 @@ const indexCommands = (root) => {
 };
 
 export const buildIndexSection = (rules, root = process.cwd()) => {
-  const prefix = rules.some((rule) => rule.path.startsWith('docs/agents/')) ? 'docs/agents/' : 'docs/uilo-rules/';
+  const prefix = rules.some((rule) => rule.path.startsWith('docs/agents/'))
+    ? 'docs/agents/'
+    : 'docs/uilo-rules/';
   const commands = indexCommands(root);
   const subrepo = usesSubrepoCommands(root);
   const sorted = [...rules]
     .filter((rule) => rule.scope !== 'local' && rule.read === 'required')
     .sort((a, b) => indexOrder(a).localeCompare(indexOrder(b)));
-  const isAlways = (rule) => ALWAYS_IDS.has(rule.id) || rule.always === true || (rule.tags || []).includes('start');
+  const isAlways = (rule) =>
+    ALWAYS_IDS.has(rule.id) || rule.always === true || (rule.tags || []).includes('start');
   const line = (rule) =>
-    `- ${rule.id} — ${String(rule.description || '').replace(/\s+/g, ' ').trim()}`;
+    `- ${rule.id} — ${String(rule.description || '')
+      .replace(/\s+/g, ' ')
+      .trim()}`;
   const lines = [
     INDEX_BEGIN,
     '',
@@ -706,7 +756,11 @@ export const writeAgentsIndex = (root, rules, file) => {
 
 const cmdCheck = (root, options) => {
   const indexFile = path.resolve(root, options.value('--file') || 'AGENTS.md');
-  const { rules } = collectRules(root, { stateDir: options.stateDir, includeLocal: false, useCache: false });
+  const { rules } = collectRules(root, {
+    stateDir: options.stateDir,
+    includeLocal: false,
+    useCache: false,
+  });
   const errors = [];
   const actual = fs.existsSync(indexFile) ? fs.readFileSync(indexFile, 'utf8') : '';
   if (!actual) {
@@ -714,7 +768,9 @@ const cmdCheck = (root, options) => {
     return 0;
   }
   if (actual !== composeAgents(root, rules)) {
-    errors.push(`${path.relative(root, indexFile)}: 产物与规则源不一致（运行 uilo-rules index --write）`);
+    errors.push(
+      `${path.relative(root, indexFile)}: 产物与规则源不一致（运行 uilo-rules index --write）`,
+    );
   }
   if (errors.length) {
     for (const error of errors) console.error(`- ${error}`);
@@ -746,17 +802,29 @@ const cmdCache = (options) => {
     return 0;
   }
   const cache = loadCache(options.stateDir);
-  console.log(JSON.stringify({ stateDir: options.stateDir, files: Object.keys(cache.files || {}).length }, null, 2));
+  console.log(
+    JSON.stringify(
+      { stateDir: options.stateDir, files: Object.keys(cache.files || {}).length },
+      null,
+      2,
+    ),
+  );
   return 0;
 };
 
 const cmdMark = (root, options) => {
-  const ids = (options.value('--read') || '').split(',').map((item) => item.trim()).filter(Boolean);
+  const ids = (options.value('--read') || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
   if (ids.length === 0) {
     console.error('缺少 --read');
     return 1;
   }
-  const result = markRules(root, ids, { stateDir: options.stateDir, includeLocal: options.includeLocal });
+  const result = markRules(root, ids, {
+    stateDir: options.stateDir,
+    includeLocal: options.includeLocal,
+  });
   if (!result.ok) {
     for (const id of result.unknown) console.error(`- 未知规则：${id}`);
     return 1;
@@ -767,13 +835,17 @@ const cmdMark = (root, options) => {
 
 const cmdEnsure = (root, options) => {
   const started = Date.now();
-  const result = ensureRules(root, { stateDir: options.stateDir, includeLocal: options.includeLocal });
+  const result = ensureRules(root, {
+    stateDir: options.stateDir,
+    includeLocal: options.includeLocal,
+  });
   if (options.json) console.log(JSON.stringify(result, null, 2));
   else if (!result.ok) {
     for (const id of result.missing) console.error(`- 未读：${id}`);
     for (const id of result.changed) console.error(`- 已变更需重读：${id}`);
   }
-  if (options.stats) console.error(`stats: ${JSON.stringify({ durationMs: Date.now() - started })}`);
+  if (options.stats)
+    console.error(`stats: ${JSON.stringify({ durationMs: Date.now() - started })}`);
   return result.ok ? 0 : 1;
 };
 
@@ -818,10 +890,14 @@ const printRules = (result, options) => {
 const cmdPlan = (command, root, options) => {
   const started = Date.now();
   const result = planRules(root, { ...options, required: command === 'plan' || options.required });
-  if (result.legacy?.length) console.error(`警告：${result.legacy.length} 个规则仍是旧格式，请更新规则子模块指针`);
+  if (result.legacy?.length)
+    console.error(`警告：${result.legacy.length} 个规则仍是旧格式，请更新规则子模块指针`);
   if (result.mustRead) printDelta(result, options);
   else printRules(result, options);
-  if (options.stats) console.error(`stats: ${JSON.stringify({ ...result.stats, durationMs: Date.now() - started })}`);
+  if (options.stats)
+    console.error(
+      `stats: ${JSON.stringify({ ...result.stats, durationMs: Date.now() - started })}`,
+    );
   return 0;
 };
 
@@ -834,7 +910,9 @@ export function runRulesCommand(command, argv, root) {
       useCache: false,
     });
     const target = writeAgentsIndex(root, rules, options.value('--file'));
-    console.log(`已生成规则索引：${path.relative(root, target)}（${rules.filter((rule) => rule.scope !== 'local').length} 条）`);
+    console.log(
+      `已生成规则索引：${path.relative(root, target)}（${rules.filter((rule) => rule.scope !== 'local').length} 条）`,
+    );
     return 0;
   }
   if (command === 'index' && options.has('--check')) return cmdCheck(root, options);
