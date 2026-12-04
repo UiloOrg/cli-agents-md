@@ -21,7 +21,7 @@ const hasUiloComponent = (dir) => {
   }
 };
 
-if (['index', 'validate', 'plan', 'mark', 'ensure', 'cache'].includes(command)) {
+if (['index', 'validate'].includes(command)) {
   const { runRulesCommand } = await import('./index.mjs');
   process.exit(runRulesCommand(command, args, root));
 }
@@ -35,6 +35,7 @@ if (command === 'agents') {
     mode,
     dryRun: flags.has('--dry-run'),
     strict: flags.has('--strict'),
+    lenient: flags.has('--lenient') || mode === 'write',
   });
   if (flags.has('--dry-run')) {
     for (const action of result.actions) console.log(`[dry-run] ${action}`);

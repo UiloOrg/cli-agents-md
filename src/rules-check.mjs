@@ -3,35 +3,26 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { isRulesRepo, RULE_THEME_NAMES } from './index.mjs';
+import {
+  agentsBodyBytes,
+  collectRules,
+  isRulesRepo,
+  readRulesConfig,
+  RULE_THEME_NAMES,
+} from './index.mjs';
 
 export const headerKeys = ['适用：', '必读级别：', '关键结论：', '验证：'];
 
-export function agentsBodyBytes(text) {
-  const body = text.replace(
-    /<!-- RULES-INDEX:BEGIN -->[\s\S]*?<!-- RULES-INDEX:END -->\r?\n?/g,
-    '',
-  );
-  return Buffer.byteLength(body, 'utf8');
+export function agentsBodyBytesForReport(root, rules, config) {
+  return agentsBodyBytes(root, rules, config);
 }
 
-export const THEMES = {
-  core: [
-    '架构与仓库.md',
-    '代码规范.md',
-    '函数拆分规范.md',
-    '版本与兼容.md',
-    'github-仓库与MCP.md',
-    '规则体系.md',
-  ],
-  testing: ['测试框架.md', '测试环境与纪律.md', '覆盖率.md', '发布前必测.md'],
-  frontend: ['前端样式规范.md', '组件规范.md', '页面拆分规范.md', '国际化.md', '组件文档与示例.md'],
-  security: ['安全基线.md', '安全与签名.md', '凭据与密钥.md', '数据与隐私.md'],
-  identity: ['身份与权限.md', '应用与账号生命周期.md'],
-  release: ['发布与更新.md', '运维与发布.md'],
-  desktop: ['桌面壳.md'],
-  api: ['hub-api.md'],
-  workspace: ['批量操作与子代理并发.md'],
+const readThemeFiles = (themeDir) => {
+  const readme = path.join(themeDir, 'README.md');
+  if (!fs.existsSync(readme)) return null;
+  return [...fs.readFileSync(readme, 'utf8').matchAll(/^-\s+`?([^`\s]+\.md)`?/gm)].map(
+    (match) => match[1],
+  );
 };
 
 export const GITHUB_TOKEN_SERVICE = 'uilo-github-mcp';
@@ -119,7 +110,7 @@ export function checkGithubTokenRule(root, fail) {
       `AGENTS.md 缺少 GitHub token 获取结论：须现取 \`security find-generic-password -s ${GITHUB_TOKEN_SERVICE} -w\`，禁止回显/落文件`,
     );
   }
-  const docFile = path.join(root, 'docs', 'uilo-rules', 'security', '凭据与密钥.md');
+  const docFile = path.join(root, 'docs', 'agents', 'security', '凭据与密钥.md');
   if (!fs.existsSync(docFile)) return;
   const doc = fs.readFileSync(docFile, 'utf8');
   if (!doc.includes(GITHUB_TOKEN_SERVICE)) {
@@ -130,47 +121,47 @@ export function checkGithubTokenRule(root, fail) {
   }
 }
 
-const resolveThemes = (root) => {
-  if (isRulesRepo(root)) {
-    return Object.fromEntries(
-      RULE_THEME_NAMES.filter((theme) => fs.existsSync(path.join(root, theme, 'README.md'))).map(
-        (theme) => [
-          theme,
-          fs
-            .readdirSync(path.join(root, theme))
-            .filter((f) => f.endsWith('.md') && f !== 'README.md'),
-        ],
-      ),
-    );
+const checkThemeRegistration = (theme, dir, fail) => {
+  const registered = readThemeFiles(dir);
+  const actual = fs
+    .readdirSync(dir)
+    .filter((name) => name.endsWith('.md') && name !== 'README.md');
+  if (!registered) {
+    fail(`${theme}: 缺少 README.md 登记`);
+    return null;
   }
-  if (fs.existsSync(path.join(root, 'docs', 'uilo-rules'))) return THEMES;
-  const agentsDir = path.join(root, 'docs', 'agents');
-  if (!fs.existsSync(agentsDir)) return {};
+  for (const file of actual) {
+    if (!registered.includes(file)) fail(`${theme}/${file} 未在 README 登记`);
+  }
+  for (const file of registered) {
+    if (!actual.includes(file)) fail(`${theme}/${file} 已登记但不存在`);
+  }
+  return actual;
+};
+
+const resolveThemes = (themeRoot, fail) => {
+  if (!fs.existsSync(themeRoot)) return {};
   const themes = {};
-  for (const entry of fs.readdirSync(agentsDir, { withFileTypes: true })) {
-    const dir = path.join(agentsDir, entry.name);
-    let stat;
-    try {
-      stat = fs.statSync(dir);
-    } catch {
-      continue;
-    }
-    if (!stat.isDirectory() || entry.name === 'templates') continue;
-    const files = fs
-      .readdirSync(dir)
-      .filter((name) => name.endsWith('.md') && name !== 'README.md');
-    if (files.length) themes[entry.name] = files;
+  for (const entry of fs.readdirSync(themeRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !RULE_THEME_NAMES.includes(entry.name)) continue;
+    const actual = checkThemeRegistration(entry.name, path.join(themeRoot, entry.name), fail);
+    if (actual) themes[entry.name] = actual;
   }
   return themes;
 };
 
 const readText = (file) => fs.readFileSync(file, 'utf8');
 
-const checkHeader = (file, fail) => {
+export const checkHeader = (file, fail) => {
   const text = readText(file);
-  if (/^---\r?\n[\s\S]*?\r?\n---/.test(text)) return;
-  for (const key of headerKeys) {
-    if (!text.includes(key)) fail(`${path.basename(file)} 缺少文件头字段「${key}」`);
+  if (!/^---\r?\n[\s\S]*?\r?\n---/.test(text)) {
+    for (const key of headerKeys) {
+      if (!text.includes(key)) fail(`${path.basename(file)} 缺少文件头字段「${key}」`);
+    }
+    return;
+  }
+  if (!/^## 关键结论\s*$/m.test(text)) {
+    fail(`${path.basename(file)} 缺少「## 关键结论」`);
   }
 };
 
@@ -188,15 +179,15 @@ const checkSize = (file, label, maxBytes, warn) => {
   if (size > maxBytes) warn(`${label} 超过 ${maxBytes} 字节（当前 ${size} 字节）`);
 };
 
-const checkAgentsSize = (file, warn) => {
-  const size = agentsBodyBytes(readText(file));
+const checkAgentsSize = (root, rules, config, warn) => {
+  const size = agentsBodyBytes(root, rules, config);
   if (size > 16 * 1024) {
-    warn(`AGENTS.md 正文超过 16384 字节（当前 ${size} 字节；RULES-INDEX 区块不计入）`);
+    warn(`AGENTS.md 正文超过 16384 字节（当前 ${size} 字节）`);
   }
 };
 
 const checkLinks = (root, file, label, fail) => {
-  const re = /`((?:docs\/uilo-rules|docs\/agents)\/[^`]+\.md)`/g;
+  const re = /`(docs\/agents\/[^`]+\.md)`/g;
   for (const match of readText(file).matchAll(re)) {
     if (match[1].includes('<')) continue;
     if (!fs.existsSync(path.join(root, match[1]))) {
@@ -291,6 +282,38 @@ const checkTheme = (ctx, theme, files) => {
   }
 };
 
+const checkAgentsFile = (ctx) => {
+  const { root, agents, rules, config, isRuleRoot, fail, warn } = ctx;
+  if (!fs.existsSync(agents)) {
+    fail('AGENTS.md 不存在');
+    return;
+  }
+  checkLinks(root, agents, 'AGENTS.md', fail);
+  checkLegacyRefs(agents, 'AGENTS.md', fail);
+  if (!config.error) {
+    try {
+      checkAgentsSize(root, rules, config, warn);
+    } catch (error) {
+      fail(error.message);
+    }
+  }
+  if (isRuleRoot || readText(agents).includes(GITHUB_TOKEN_SERVICE)) {
+    checkGithubTokenRule(root, fail);
+  }
+};
+
+const checkThemes = (ctx) => {
+  const { root, themeRoot, agentsDir, isRulesSource, isRuleRoot, fail, warn } = ctx;
+  if (!isRulesSource && !isRuleRoot && !fs.existsSync(path.join(agentsDir, 'AGENTS.md'))) {
+    fail('规则未初始化（执行 git submodule update --init --recursive docs/agents）');
+    return;
+  }
+  for (const [theme, files] of Object.entries(resolveThemes(themeRoot, fail))) {
+    checkTheme({ themeRoot, fail, warn }, theme, files);
+  }
+  checkPlaintextTokens(root, fail);
+};
+
 export function runRulesCheck(options = {}) {
   const root = path.resolve(options.root ?? process.cwd());
   const failures = [];
@@ -299,33 +322,18 @@ export function runRulesCheck(options = {}) {
   const warn = (msg) => warnings.push(msg);
 
   const agents = path.join(root, 'AGENTS.md');
-  const rulesDir = path.join(root, 'docs', 'uilo-rules');
+  const rulesDir = path.join(root, 'docs', 'agents');
   const agentsDir = path.join(root, 'docs', 'agents');
   const isRulesSource = isRulesRepo(root);
   const isRuleRoot = fs.existsSync(rulesDir);
   const themeRoot = isRulesSource ? root : isRuleRoot ? rulesDir : agentsDir;
+  const { rules } = collectRules(root, { useCache: false });
+  const config = readRulesConfig(root);
+  if (config.error) fail(config.error);
 
-  if (!fs.existsSync(agents)) {
-    fail('AGENTS.md 不存在');
-  } else {
-    checkLinks(root, agents, 'AGENTS.md', fail);
-    checkLegacyRefs(agents, 'AGENTS.md', fail);
-    checkAgentsSize(agents, warn);
-    if (isRuleRoot || readText(agents).includes(GITHUB_TOKEN_SERVICE)) {
-      checkGithubTokenRule(root, fail);
-    }
-  }
-
+  checkAgentsFile({ root, agents, rules, config, isRuleRoot, fail, warn });
   if (isRuleRoot) checkKitSubmodules(root, fail, warn);
-
-  if (!isRulesSource && !isRuleRoot && !fs.existsSync(path.join(agentsDir, 'AGENTS.md'))) {
-    fail('规则未初始化（执行 git submodule update --init --recursive docs/uilo-rules）');
-  } else {
-    for (const [theme, files] of Object.entries(resolveThemes(root))) {
-      checkTheme({ themeRoot, fail, warn }, theme, files);
-    }
-    checkPlaintextTokens(root, fail);
-  }
+  checkThemes({ root, themeRoot, agentsDir, isRulesSource, isRuleRoot, fail, warn });
 
   return { failures, warnings };
 }

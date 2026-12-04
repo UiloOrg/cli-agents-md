@@ -38,7 +38,7 @@ const writeKitComponent = async (root, options) => {
 
 const writeSpec = async (root, rows) => {
   await write(
-    join(root, 'docs/uilo-rules/frontend/复合组件透传规范.md'),
+    join(root, 'docs/agents/frontend/复合组件透传规范.md'),
     `| 外层组件 | 直接内部组件 | 状态 |\n| --- | --- | --- |\n${rows.join('\n')}\n`,
   );
 };

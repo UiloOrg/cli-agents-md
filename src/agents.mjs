@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { collectRules, composeAgents, writeAgentsIndex } from './index.mjs';
+import { collectRules, composeAgents, readRulesConfig, writeAgentsIndex } from './index.mjs';
 
 export const discoverRuleRoots = (root, { maxDepth = 6 } = {}) => {
   const found = [];
@@ -103,19 +103,24 @@ const syncRepo = (repo, rel, ctx) => {
     fail(`${rel} 缺少 AGENTS.project.md（规则正文源）`);
     return;
   }
+  const config = readRulesConfig(repo);
+  if (config.error) {
+    fail(`${rel}: ${config.error}`);
+    return;
+  }
   const agentsFile = path.join(repo, 'AGENTS.md');
   const actual = fs.existsSync(agentsFile) ? fs.readFileSync(agentsFile, 'utf8') : '';
-  const expected = composeAgents(repo, rules);
+  const expected = composeAgents(repo, rules, config);
   if (actual === expected) return;
   if (options.mode === 'check') {
     fail(`${rel}/AGENTS.md ${actual ? '产物与规则源不一致' : '缺少产物（运行 uilo-rules index --write）'}`);
     return;
   }
-  if (!options.dryRun) writeAgentsIndex(repo, rules);
+  if (!options.dryRun) writeAgentsIndex(repo, rules, config);
   actions.push(`${actual ? '更新' : '写入'}规则索引 ${rel}/AGENTS.md`);
 };
 
-export function runAgents({ root, mode = 'write', dryRun = false, strict = false } = {}) {
+export function runAgents({ root, mode = 'write', dryRun = false, strict = false, lenient = false } = {}) {
   const failures = [];
   const warnings = [];
   const actions = [];
@@ -124,7 +129,13 @@ export function runAgents({ root, mode = 'write', dryRun = false, strict = false
   const repos = ['.', ...discoverRuleRoots(root)];
 
   for (const rel of repos) {
-    syncRepo(path.resolve(root, rel), rel, { options: { mode, dryRun }, fail, warn, actions });
+    const failForRepo = rel === '.' || !lenient ? fail : warn;
+    syncRepo(path.resolve(root, rel), rel, {
+      options: { mode, dryRun },
+      fail: failForRepo,
+      warn,
+      actions,
+    });
   }
 
   if (strict) {
@@ -141,7 +152,8 @@ if (isMain) {
   const mode = args.has('--check') ? 'check' : 'write';
   const dryRun = args.has('--dry-run');
   const strict = args.has('--strict');
-  const result = runAgents({ root: process.cwd(), mode, dryRun, strict });
+  const lenient = args.has('--lenient');
+  const result = runAgents({ root: process.cwd(), mode, dryRun, strict, lenient });
 
   for (const action of result.actions) console.log(`${dryRun ? '[dry-run] ' : ''}${action}`);
   for (const warning of result.warnings) console.log(`警告：${warning}`);

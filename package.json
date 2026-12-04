@@ -1,13 +1,17 @@
 {
   "name": "@uilo/cli-rules",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Uilo 规则与组件结构校验",
   "type": "module",
   "bin": {
     "uilo-rules": "./src/cli.mjs"
   },
   "exports": {
-    ".": "./src/cli.mjs"
+    ".": "./src/cli.mjs",
+    "./config": {
+      "types": "./src/config.d.ts",
+      "default": "./src/config.mjs"
+    }
   },
   "files": [
     "src"

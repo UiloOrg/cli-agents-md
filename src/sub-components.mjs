@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const KIT_PACKAGES = 'packages/kit/packages';
-const SPEC_FILE = 'docs/uilo-rules/frontend/复合组件透传规范.md';
+const SPEC_FILE = 'docs/agents/frontend/复合组件透传规范.md';
 
 /** 重复实例或装饰元素不适用单实例透传；key 为「外层组件|内部组件」。 */
 export const DEFAULT_EXEMPTIONS = new Map([
