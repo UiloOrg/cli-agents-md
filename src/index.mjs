@@ -271,13 +271,27 @@ export const readRulesConfig = (root) => {
 export const readResidentBody = (root, rule) =>
   fs.readFileSync(path.join(root, rule.path), 'utf8').trim();
 
+const residentWithMeta = (raw, rule) => {
+  const parsed = parseFrontmatter(raw);
+  if (!parsed) return raw;
+  const description = String(parsed.meta.description ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const body = (parsed.body ?? '').trim();
+  if (!description) return body;
+  const note = `> 规则 \`${parsed.meta.name || rule.id}\` — ${description}`;
+  const [title, ...rest] = body.split('\n');
+  if (title?.startsWith('# ')) return [title, '', note, ...rest].join('\n');
+  return body ? `${note}\n\n${body}` : note;
+};
+
 export const buildResidentSection = (root, rules, config) => {
   const byId = new Map(rules.map((rule) => [rule.id, rule]));
   return config.resident
     .map((id) => {
       const rule = byId.get(id);
       if (!rule) throw new Error(`resident 规则不存在：${id}`);
-      return readResidentBody(root, rule);
+      return residentWithMeta(readResidentBody(root, rule), rule);
     })
     .join('\n\n');
 };
@@ -333,7 +347,7 @@ const checkAgentsLimit = (root, rules, config, errors) => {
       .filter(Boolean)
       .join('\n');
     errors.push(
-      `AGENTS.md 正文超过 16384 字节（当前 ${size}）。请精简 resident 规则或移出 resident：\n${detail}`,
+      `AGENTS.md 正文超过 16384 字节（当前 ${size}）。请精简 resident 规则、always 关键结论或移出内联：\n${detail}`,
     );
   } catch (error) {
     errors.push(error.message);
@@ -379,35 +393,49 @@ const line = (rule) =>
     .replace(/\s+/g, ' ')
     .trim()}`;
 
+const visibleRules = (rules) =>
+  rules.filter((rule) => rule.scope !== 'local').sort((a, b) => a.id.localeCompare(b.id));
+
+export const buildGateSection = (rules, config) => {
+  const always = visibleRules(rules).filter((rule) => alwaysIds(config).includes(rule.id));
+  if (!always.length) return '';
+  const ids = always.map((rule) => `\`${rule.id}\``).join('、');
+  return [
+    '# 必读门禁（强制，先于一切操作）',
+    '',
+    '开始任何工作前必须按顺序执行，违反视为任务未完成：',
+    '',
+    `1. 第一条回复先输出已读清单（${ids}），再开始任何操作。`,
+    '2. 用读取工具逐个读取下列文件全文（不是摘要、不是目录、不是“系统提示里已有”）：',
+    ...always.map((rule) => `   - \`${rule.path}\` — 启动必读全文。`),
+    '3. 上下文压缩、会话恢复或发现遗漏时，必须重新读取。',
+  ].join('\n');
+};
+
 export const buildIndexSection = (rules, config) => {
-  const visible = rules
-    .filter((rule) => rule.scope !== 'local')
-    .sort((a, b) => a.id.localeCompare(b.id));
-  const always = visible.filter((rule) => alwaysIds(config).includes(rule.id));
-  const resident = visible.filter((rule) => config.resident.includes(rule.id));
-  const others = visible.filter(
+  const others = visibleRules(rules).filter(
     (rule) => !alwaysIds(config).includes(rule.id) && !config.resident.includes(rule.id),
   );
   const lines = [
     '## 规则索引',
     '',
-    '接到需求必须先判断要读哪些规则；必读规则在会话开始先读，过程中检查是否遗漏，遗漏则补读；按需规则命中 description 后读取。',
+    '按需规则：按 description 判断是否与当前任务相关；命中后读取 `docs/agents/<id>.md` 全文（如 `core/函数拆分规范` → `docs/agents/core/函数拆分规范.md`），再开始改动。未命中不必通读；已内联的规则无需重复读取。',
     '',
   ];
-  if (resident.length) {
-    lines.push('### 常驻', '', ...resident.map((rule) => `- ${rule.id}`), '');
-  }
-  lines.push('### 必读', '', ...always.map(line), '');
-  lines.push('### 按需', '', ...others.map(line));
+  if (others.length) lines.push('### 按需', '', ...others.map(line));
   return lines.join('\n');
 };
+
+const AGENTS_NOTE =
+  '> 生成物：由 `uilo-rules index --write` 从 `AGENTS.project.md` + `AGENTS.local.md` + 规则索引生成，勿手改；改规则源后重新生成。';
 
 export const composeAgents = (root, rules, config, { withIndex = true } = {}) => {
   const project = readOptional(path.join(root, 'AGENTS.project.md'));
   const local = readOptional(path.join(root, 'AGENTS.local.md'));
+  const gate = buildGateSection(rules, config);
   const resident = buildResidentSection(root, rules, config);
   const index = withIndex ? buildIndexSection(rules, config) : '';
-  return [project, resident, local, index].filter(Boolean).join('\n\n') + '\n';
+  return [AGENTS_NOTE, gate, project, resident, local, index].filter(Boolean).join('\n\n') + '\n';
 };
 
 export const agentsBodyBytes = (root, rules, config) =>

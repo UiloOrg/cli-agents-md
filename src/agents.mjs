@@ -87,9 +87,24 @@ const checkPackage = (repo, rel, fail, warn) => {
   }
 };
 
-const syncRepo = (repo, rel, ctx) => {
-  const { options, fail, warn, actions } = ctx;
-  if (!fs.existsSync(path.join(repo, 'docs', 'agents'))) return;
+const syncAgentsFile = ({ repo, rel, rules, config, ctx }) => {
+  const { options, fail, actions } = ctx;
+  const agentsFile = path.join(repo, 'AGENTS.md');
+  const actual = fs.existsSync(agentsFile) ? fs.readFileSync(agentsFile, 'utf8') : '';
+  const expected = composeAgents(repo, rules, config);
+  if (actual === expected) return;
+  if (options.mode === 'check') {
+    fail(
+      `${rel}/AGENTS.md ${actual ? '产物与规则源不一致' : '缺少产物（运行 uilo-rules index --write）'}`,
+    );
+    return;
+  }
+  if (!options.dryRun) writeAgentsIndex(repo, rules, config);
+  actions.push(`${actual ? '更新' : '写入'}规则索引 ${rel}/AGENTS.md`);
+};
+
+const loadRepoSettings = ({ repo, rel, ctx }) => {
+  const { fail, warn } = ctx;
   if (rel !== '.') {
     checkPackage(repo, rel, fail, warn);
     checkStandaloneMounts(repo, rel, fail);
@@ -97,27 +112,26 @@ const syncRepo = (repo, rel, ctx) => {
   const { rules } = collectRules(repo, { useCache: false });
   if (rules.length === 0) {
     fail(`${rel} 未解析到规则（检查 docs/agents 挂载）`);
-    return;
+    return null;
   }
   if (!fs.existsSync(path.join(repo, 'AGENTS.project.md'))) {
     fail(`${rel} 缺少 AGENTS.project.md（规则正文源）`);
-    return;
+    return null;
   }
   const config = readRulesConfig(repo);
   if (config.error) {
     fail(`${rel}: ${config.error}`);
-    return;
+    return null;
   }
-  const agentsFile = path.join(repo, 'AGENTS.md');
-  const actual = fs.existsSync(agentsFile) ? fs.readFileSync(agentsFile, 'utf8') : '';
-  const expected = composeAgents(repo, rules, config);
-  if (actual === expected) return;
-  if (options.mode === 'check') {
-    fail(`${rel}/AGENTS.md ${actual ? '产物与规则源不一致' : '缺少产物（运行 uilo-rules index --write）'}`);
-    return;
-  }
-  if (!options.dryRun) writeAgentsIndex(repo, rules, config);
-  actions.push(`${actual ? '更新' : '写入'}规则索引 ${rel}/AGENTS.md`);
+  return { rules, config };
+};
+
+const syncRepo = (repo, rel, ctx) => {
+  if (!fs.existsSync(path.join(repo, 'docs', 'agents'))) return;
+  const loaded = loadRepoSettings({ repo, rel, ctx });
+  if (!loaded) return;
+  const payload = { repo, rel, ...loaded, ctx };
+  syncAgentsFile(payload);
 };
 
 export function runAgents({ root, mode = 'write', dryRun = false, strict = false, lenient = false } = {}) {
