@@ -103,11 +103,32 @@ const syncAgentsFile = ({ repo, rel, rules, config, ctx }) => {
   actions.push(`${actual ? '更新' : '写入'}规则索引 ${rel}/AGENTS.md`);
 };
 
+/** 通用运行约定由规则层提供，子仓 project 只写差异；命中模板行即视为违规。 */
+const PROJECT_TEMPLATE_PATTERNS = [
+  /^-\s*(?:本包不依赖父仓|构建与校验：|全量门禁：|文档：|依赖从 .*(?:npm\.pkg\.github\.com|localhost:4873)|GitHub 操作现取|测试放 `tests\/`，使用 Vitest Browser Mode)/m,
+  /^-\s*`docs\/agents\/(?:core|testing|frontend|security|identity|release|desktop|api)\/[^`]+`(?:（必读[^）]*）)?$/m,
+  /^-\s*`docs\/agents\/core\/规则体系\.md`/m,
+];
+
+const checkProjectDiffOnly = (repo, rel, fail) => {
+  // 只有 kit 叶子子仓（组件/基础库）适用“只写差异”；运行时/CLI 等父仓允许项目规则。
+  if (!rel.startsWith('packages/kit/packages/')) return;
+  const file = path.join(repo, 'AGENTS.project.md');
+  if (!fs.existsSync(file)) return;
+  const text = fs.readFileSync(file, 'utf8');
+  if (PROJECT_TEMPLATE_PATTERNS.some((re) => re.test(text))) {
+    fail(
+      `${rel}/AGENTS.project.md 含通用模板内容：子仓只写本仓差异，命令/文档生成/依赖源/必读清单/规则加载由规则层提供`,
+    );
+  }
+};
+
 const loadRepoSettings = ({ repo, rel, ctx }) => {
   const { fail, warn } = ctx;
   if (rel !== '.') {
     checkPackage(repo, rel, fail, warn);
     checkStandaloneMounts(repo, rel, fail);
+    checkProjectDiffOnly(repo, rel, fail);
   }
   const { rules } = collectRules(repo, { useCache: false });
   if (rules.length === 0) {
@@ -115,8 +136,7 @@ const loadRepoSettings = ({ repo, rel, ctx }) => {
     return null;
   }
   if (!fs.existsSync(path.join(repo, 'AGENTS.project.md'))) {
-    fail(`${rel} 缺少 AGENTS.project.md（规则正文源）`);
-    return null;
+    warn(`${rel} 缺少 AGENTS.project.md（可选），仅生成规则索引`);
   }
   const config = readRulesConfig(repo);
   if (config.error) {

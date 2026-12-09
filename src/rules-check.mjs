@@ -105,7 +105,9 @@ export function checkPlaintextTokens(root, fail) {
 export function checkGithubTokenRule(root, fail) {
   const agentsFile = path.join(root, 'AGENTS.md');
   const agents = fs.existsSync(agentsFile) ? fs.readFileSync(agentsFile, 'utf8') : '';
-  if (!agents.includes(`security find-generic-password -s ${GITHUB_TOKEN_SERVICE} -w`)) {
+  // 子仓 AGENTS.md 是生成物，内容由规则索引决定；结论只校验在手写规则源上。
+  const generated = agents.includes('生成物：由 `uilo-rules index --write`');
+  if (!generated && !agents.includes(`security find-generic-password -s ${GITHUB_TOKEN_SERVICE} -w`)) {
     fail(
       `AGENTS.md 缺少 GitHub token 获取结论：须现取 \`security find-generic-password -s ${GITHUB_TOKEN_SERVICE} -w\`，禁止回显/落文件`,
     );

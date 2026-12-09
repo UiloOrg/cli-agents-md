@@ -1,6 +1,6 @@
 {
   "name": "@uilo/cli-rules",
-  "version": "0.1.2",
+  "version": "0.1.5",
   "description": "Uilo 规则与组件结构校验",
   "type": "module",
   "bin": {
