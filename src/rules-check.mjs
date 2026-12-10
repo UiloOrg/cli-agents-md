@@ -156,14 +156,20 @@ const readText = (file) => fs.readFileSync(file, 'utf8');
 
 export const checkHeader = (file, fail) => {
   const text = readText(file);
-  if (!/^---\r?\n[\s\S]*?\r?\n---/.test(text)) {
+  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  if (!frontmatter) {
     for (const key of headerKeys) {
       if (!text.includes(key)) fail(`${path.basename(file)} 缺少文件头字段「${key}」`);
     }
     return;
   }
+  const name = path.basename(file);
+  if (!/^name:\s*\S+/m.test(frontmatter[1])) fail(`${name} frontmatter 缺少 name`);
+  if (!/^description:\s*\S+/m.test(frontmatter[1])) {
+    fail(`${name} frontmatter 缺少 description`);
+  }
   if (!/^## 关键结论\s*$/m.test(text)) {
-    fail(`${path.basename(file)} 缺少「## 关键结论」`);
+    fail(`${name} 缺少「## 关键结论」`);
   }
 };
 
@@ -316,6 +322,25 @@ const checkThemes = (ctx) => {
   checkPlaintextTokens(root, fail);
 };
 
+export const checkProjectRules = (root, fail) => {
+  const dir = path.join(root, 'docs', 'agents.project');
+  if (!fs.existsSync(dir)) return;
+  const files = fs.readdirSync(dir).filter((name) => name.endsWith('.md') && name !== 'README.md');
+  const readmeFile = path.join(dir, 'README.md');
+  let registered = [];
+  if (fs.existsSync(readmeFile)) {
+    registered = [...fs.readFileSync(readmeFile, 'utf8').matchAll(/^-\s+`?([^`\s]+\.md)`?/gm)].map(
+      (match) => match[1],
+    );
+  } else if (files.length > 0) {
+    fail('docs/agents.project 缺少 README.md 登记');
+  }
+  for (const file of files) {
+    checkHeader(path.join(dir, file), fail);
+    if (!registered.includes(file)) fail(`docs/agents.project/${file} 未在 README 登记`);
+  }
+};
+
 export function runRulesCheck(options = {}) {
   const root = path.resolve(options.root ?? process.cwd());
   const failures = [];
@@ -336,6 +361,7 @@ export function runRulesCheck(options = {}) {
   checkAgentsFile({ root, agents, rules, config, isRuleRoot, fail, warn });
   if (isRuleRoot) checkKitSubmodules(root, fail, warn);
   checkThemes({ root, themeRoot, agentsDir, isRulesSource, isRuleRoot, fail, warn });
+  checkProjectRules(root, fail);
 
   return { failures, warnings };
 }
