@@ -8,13 +8,6 @@
 - 定位：规则与组件结构校验命令行（`uilo-rules check`、`uilo-rules check-sub-components`、`uilo-rules check-i18n`）。
 - 命令：`pnpm install`、`pnpm test`、`pnpm lint`
 
-## 强制读取
-
-- `docs/agents/core/架构与仓库.md`
-- `docs/agents/core/规则体系.md`
-- `docs/agents/core/代码规范.md`
-- `docs/agents/testing/测试框架.md`
-
 ## 强制红线
 
 - 新增校验项必须同步测试，并保证对现有仓可通过。
