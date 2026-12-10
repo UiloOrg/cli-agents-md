@@ -11,19 +11,16 @@ import {
   RULE_THEME_NAMES,
 } from './index.mjs';
 
-export const headerKeys = ['适用：', '必读级别：', '关键结论：', '验证：'];
+export const headerKeys = ['适用：', '必读级别：', '验证：'];
 
 export function agentsBodyBytesForReport(root, rules, config) {
   return agentsBodyBytes(root, rules, config);
 }
 
-const readThemeFiles = (themeDir) => {
-  const readme = path.join(themeDir, 'README.md');
-  if (!fs.existsSync(readme)) return null;
-  return [...fs.readFileSync(readme, 'utf8').matchAll(/^-\s+`?([^`\s]+\.md)`?/gm)].map(
-    (match) => match[1],
-  );
-};
+const readThemeFiles = (themeDir) =>
+  fs
+    .readdirSync(themeDir)
+    .filter((name) => name.endsWith('.md') && name !== 'README.md' && name !== 'AGENTS.md');
 
 export const GITHUB_TOKEN_SERVICE = 'uilo-github-mcp';
 
@@ -123,31 +120,12 @@ export function checkGithubTokenRule(root, fail) {
   }
 }
 
-const checkThemeRegistration = (theme, dir, fail) => {
-  const registered = readThemeFiles(dir);
-  const actual = fs
-    .readdirSync(dir)
-    .filter((name) => name.endsWith('.md') && name !== 'README.md');
-  if (!registered) {
-    fail(`${theme}: 缺少 README.md 登记`);
-    return null;
-  }
-  for (const file of actual) {
-    if (!registered.includes(file)) fail(`${theme}/${file} 未在 README 登记`);
-  }
-  for (const file of registered) {
-    if (!actual.includes(file)) fail(`${theme}/${file} 已登记但不存在`);
-  }
-  return actual;
-};
-
-const resolveThemes = (themeRoot, fail) => {
+const resolveThemes = (themeRoot) => {
   if (!fs.existsSync(themeRoot)) return {};
   const themes = {};
   for (const entry of fs.readdirSync(themeRoot, { withFileTypes: true })) {
     if (!entry.isDirectory() || !RULE_THEME_NAMES.includes(entry.name)) continue;
-    const actual = checkThemeRegistration(entry.name, path.join(themeRoot, entry.name), fail);
-    if (actual) themes[entry.name] = actual;
+    themes[entry.name] = readThemeFiles(path.join(themeRoot, entry.name));
   }
   return themes;
 };
@@ -167,9 +145,6 @@ export const checkHeader = (file, fail) => {
   if (!/^name:\s*\S+/m.test(frontmatter[1])) fail(`${name} frontmatter 缺少 name`);
   if (!/^description:\s*\S+/m.test(frontmatter[1])) {
     fail(`${name} frontmatter 缺少 description`);
-  }
-  if (!/^## 关键结论\s*$/m.test(text)) {
-    fail(`${name} 缺少「## 关键结论」`);
   }
 };
 
@@ -274,16 +249,12 @@ const checkKitSubmodules = (root, fail, warn) => {
 const checkTheme = (ctx, theme, files) => {
   const { themeRoot, fail, warn } = ctx;
   const dir = path.join(themeRoot, theme);
-  if (!fs.existsSync(path.join(dir, 'README.md'))) {
+  if (files.length === 0) {
     fail(`${theme} 规则子仓未初始化`);
     return;
   }
   for (const file of files) {
     const target = path.join(dir, file);
-    if (!fs.existsSync(target)) {
-      fail(`${theme}/${file} 不存在`);
-      continue;
-    }
     checkHeader(target, fail);
     checkLegacyRefs(target, `${theme}/${file}`, fail);
     checkSize(target, `${theme}/${file}`, 25 * 1024, warn);
@@ -316,7 +287,7 @@ const checkThemes = (ctx) => {
     fail('规则未初始化（执行 git submodule update --init --recursive docs/agents）');
     return;
   }
-  for (const [theme, files] of Object.entries(resolveThemes(themeRoot, fail))) {
+  for (const [theme, files] of Object.entries(resolveThemes(themeRoot))) {
     checkTheme({ themeRoot, fail, warn }, theme, files);
   }
   checkPlaintextTokens(root, fail);
@@ -326,18 +297,8 @@ export const checkProjectRules = (root, fail) => {
   const dir = path.join(root, 'docs', 'agents.project');
   if (!fs.existsSync(dir)) return;
   const files = fs.readdirSync(dir).filter((name) => name.endsWith('.md') && name !== 'README.md');
-  const readmeFile = path.join(dir, 'README.md');
-  let registered = [];
-  if (fs.existsSync(readmeFile)) {
-    registered = [...fs.readFileSync(readmeFile, 'utf8').matchAll(/^-\s+`?([^`\s]+\.md)`?/gm)].map(
-      (match) => match[1],
-    );
-  } else if (files.length > 0) {
-    fail('docs/agents.project 缺少 README.md 登记');
-  }
   for (const file of files) {
     checkHeader(path.join(dir, file), fail);
-    if (!registered.includes(file)) fail(`docs/agents.project/${file} 未在 README 登记`);
   }
 };
 
