@@ -1,23 +1,16 @@
 # @uilo/cli-rules
 
-Uilo 规则与组件结构校验 CLI，提供 `uilo-rules` 命令。规则域与配置正文在 `@uilo/config/rules`，本包只负责读取与校验。
+English | [简体中文](https://github.com/UiloOrg/cli-rules/blob/main/README.zh-CN.md)
 
-## 使用
+> Auto-generated. Edit `content/zh-CN.md` in this package, then run `pnpm docs:gen`.
+
+- Category: CLI
+- Since: 0.2.0
+- Repository: [UiloOrg/cli-rules](https://github.com/UiloOrg/cli-rules)
+- Documentation: [uiloorg.github.io/cli/cli/cli-rules](https://uiloorg.github.io/cli/cli/cli-rules)
+
+## Install
 
 ```bash
-uilo-rules check
-uilo-rules check --components basic,form,feedback,layout,navigation,overlay,data
-uilo-rules check-sub-components --root .
-uilo-rules check-i18n --root .
-```
-
-- 默认校验 `zh-CN`/`en-US`；`package.json` 的 `uilo.i18n` 可配置单语言或多语言（数组第一项固定为源语言 `zh-CN`），`false` 跳过。
-- `--root` 指定仓库根，默认当前目录。
-
-## 配置
-
-```js
-import { component } from '@uilo/config/rules';
-
-export default component;
+pnpm add @uilo/cli-rules
 ```
