@@ -15,7 +15,6 @@ export const RULE_THEME_NAMES = [
   'workspace',
 ];
 
-const DEFAULT_ALWAYS = ['core/规则体系'];
 const CONFIG_FILES = [
   'rules.config.ts',
   'rules.config.mjs',
@@ -135,12 +134,7 @@ const publicRoot = (root) => {
 const deriveId = (root, file, scope) => {
   const rel = path.relative(root, file).split(path.sep).join('/');
   if (rel === 'AGENTS.md') return 'AGENTS';
-  const prefixes = [
-    'docs/agents/',
-    'docs/agents/',
-    'docs/agents.project/',
-    'docs/agents.local/',
-  ];
+  const prefixes = ['docs/agents/', 'docs/agents/', 'docs/agents.project/', 'docs/agents.local/'];
   const prefix = prefixes.find((item) => rel.startsWith(item));
   const base = (prefix ? rel.slice(prefix.length) : rel).replace(/\.md$/, '');
   if (scope === 'project') return `project/${base}`;
@@ -288,15 +282,14 @@ const residentWithMeta = (raw, rule) => {
 export const buildResidentSection = (root, rules, config) => {
   const byId = new Map(rules.map((rule) => [rule.id, rule]));
   return config.resident
-    .map((id) => {
+    .flatMap((id) => {
       const rule = byId.get(id);
-      if (!rule) throw new Error(`resident 规则不存在：${id}`);
-      return residentWithMeta(readResidentBody(root, rule), rule);
+      return rule ? [residentWithMeta(readResidentBody(root, rule), rule)] : [];
     })
     .join('\n\n');
 };
 
-export const alwaysIds = (config) => [...new Set([...DEFAULT_ALWAYS, ...config.always])];
+export const alwaysIds = (config) => [...new Set(config.always)];
 
 const validateShape = (rule, errors) => {
   if (rule.name === undefined || rule.name === '') errors.push(`${rule.path}: 缺少 name`);
@@ -320,12 +313,8 @@ const validateTopLevel = (meta, rule, errors) => {
   }
 };
 
-const checkConfigIds = (config, known, errors) => {
-  for (const id of config.always) {
-    if (!known.has(id)) errors.push(`rules.config: always 规则不存在（${id}）`);
-  }
+const checkConfigIds = (config, errors) => {
   for (const id of config.resident) {
-    if (!known.has(id)) errors.push(`rules.config: resident 规则不存在（${id}）`);
     if (config.always.includes(id)) {
       errors.push(`rules.config: ${id} 不能同时为 always 与 resident`);
     }
@@ -374,7 +363,7 @@ export function validateRules(root, { stateDir, includeLocal = true } = {}) {
 
   const config = readRulesConfig(root);
   if (config.error) errors.push(config.error);
-  checkConfigIds(config, new Set(rules.map((rule) => rule.id)), errors);
+  checkConfigIds(config, errors);
   checkAgentsLimit(root, rules, config, errors);
 
   return { errors, rules };

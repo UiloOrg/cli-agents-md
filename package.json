@@ -1,17 +1,14 @@
 {
   "name": "@uilo/cli-rules",
-  "version": "0.1.5",
-  "description": "Uilo 规则与组件结构校验",
+  "version": "0.2.0",
+  "description": "Uilo 规则与组件结构校验 CLI",
   "type": "module",
   "bin": {
     "uilo-rules": "./src/cli.mjs"
   },
   "exports": {
-    ".": "./src/cli.mjs",
-    "./config": {
-      "types": "./src/config.d.ts",
-      "default": "./src/config.mjs"
-    }
+    ".": "./src/index.mjs",
+    "./cli": "./src/cli.mjs"
   },
   "files": [
     "src"
@@ -21,27 +18,32 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "test": "node --test tests/*.test.mjs",
-    "ci": "uilo-ci",
     "test:rules": "node src/cli.mjs index --write && node src/cli.mjs validate && node src/cli.mjs check-rules && node src/cli.mjs index --check && node src/cli.mjs check",
+    "ci": "uilo-ci",
+    "prepare": "simple-git-hooks",
     "release": "uilo-release"
   },
   "devDependencies": {
-    "@uilo/lint-config": "^0.1.0",
+    "@uilo/cli-publish": "^0.1.2",
+    "@uilo/config": "^0.2.0",
     "eslint": "^9.17.0",
+    "lint-staged": "^15.2.11",
     "prettier": "^3.4.2",
-    "@uilo/cli-config": "^0.1.1",
-    "@uilo/cli-publish": "^0.1.0"
+    "simple-git-hooks": "^2.11.1"
   },
   "engines": {
     "node": ">=24"
   },
   "packageManager": "pnpm@9.15.0",
-  "prettier": "@uilo/lint-config/prettier",
+  "prettier": "@uilo/config/prettier",
   "repository": {
     "type": "git",
-    "url": "https://github.com/UiloOrg/cli-rules.git"
+    "url": "git+https://github.com/UiloOrg/cli-rules.git"
   },
   "publishConfig": {
     "access": "restricted"
+  },
+  "simple-git-hooks": {
+    "pre-commit": "pnpm exec lint-staged"
   }
 }

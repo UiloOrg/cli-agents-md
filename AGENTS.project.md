@@ -5,10 +5,12 @@
 
 ## 差异
 
-- 定位：规则与组件结构校验命令行（`uilo-rules check`、`uilo-rules check-sub-components`、`uilo-rules check-i18n`）。
+- 定位：规则与组件结构校验 CLI，提供 `uilo-rules` 命令；只读取使用侧 `rules.config`。
+- 配置来源：规则域对象由 `@uilo/config/rules` 提供，本包不复制配置正文。
 - 命令：`pnpm install`、`pnpm test`、`pnpm lint`
 
 ## 强制红线
 
-- 新增校验项必须同步测试，并保证对现有仓可通过。
-- 校验失败必须输出可定位的文件与原因，不能只给汇总。
+- CLI 与配置分包：`uilo-rules` 命令只能在本包实现，禁止移回 `@uilo/config`。
+- 新增校验子命令只读取配置与规则文件，不在本包内置项目规则正文。
+- 修改校验行为必须同步本包测试与根仓 `pnpm test:rules`。

@@ -1,9 +1,9 @@
-import config from '@uilo/lint-config/eslint';
+import config from '@uilo/config/lint/eslint';
 
 export default [
   ...config,
   {
-    files: ['src/**/*.mjs'],
+    files: ['src/**/*.mjs', 'tests/**/*.mjs'],
     languageOptions: { sourceType: 'module' },
     rules: {
       'no-console': 'off',

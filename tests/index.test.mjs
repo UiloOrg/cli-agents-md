@@ -6,22 +6,16 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import {
-  collectRules,
-  composeAgents,
-  parseFrontmatter,
-  validateRules,
-} from '../src/index.mjs';
+import { collectRules, composeAgents, parseFrontmatter, validateRules } from '../src/index.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const cli = path.join(here, '../src/cli.mjs');
+const cli = path.join(here, '..', 'src', 'cli.mjs');
 const CORE_RULE = 'core/规则体系';
 const RELEASE_RULE = 'release/发布规则';
 const PROJECT_RULE = 'project/项目规则';
 const CONFIG_FILE = 'rules.config.json';
 
-const front = ({ name, description }) =>
-  `---\nname: ${name}\ndescription: ${description}\n---\n\n`;
+const front = ({ name, description }) => `---\nname: ${name}\ndescription: ${description}\n---\n\n`;
 
 const rule = (fields, body = '# 规则\n') => front(fields) + body;
 
@@ -42,26 +36,17 @@ const makeProject = () => {
   write(
     root,
     'docs/agents/core/规则体系.md',
-    rule(
-      { name: '"rule-core"', description: '"开始需求时读取"' },
-      '# 规则体系\n\n先读规则。\n',
-    ),
+    rule({ name: '"rule-core"', description: '"开始需求时读取"' }, '# 规则体系\n\n先读规则。\n'),
   );
   write(
     root,
     'docs/agents/release/发布规则.md',
-    rule(
-      { name: '"rule-release"', description: '"发布时读取"' },
-      '# 发布规则\n\n发布前跑门禁。\n',
-    ),
+    rule({ name: '"rule-release"', description: '"发布时读取"' }, '# 发布规则\n\n发布前跑门禁。\n'),
   );
   write(
     root,
     'docs/agents.project/项目规则.md',
-    rule(
-      { name: '"rule-project"', description: '"项目特定规则"' },
-      '# 项目规则\n',
-    ),
+    rule({ name: '"rule-project"', description: '"项目特定规则"' }, '# 项目规则\n'),
   );
   return root;
 };
@@ -91,7 +76,7 @@ test('collectRules 扫描三层并排除 README/AGENTS', () => {
   }
 });
 
-test('validateRules 发现缺失、非法 name、重复与不存在的 always', () => {
+test('validateRules 发现缺失、非法 name、重复；未挂载的 always 跳过', () => {
   const root = makeProject();
   try {
     write(
@@ -110,7 +95,7 @@ test('validateRules 发现缺失、非法 name、重复与不存在的 always', 
     assert.ok(errors.some((error) => error.includes('name 必须是小写 kebab-case')));
     assert.ok(errors.some((error) => error.includes('name 重复')));
     assert.ok(errors.some((error) => error.includes('缺少 frontmatter')));
-    assert.ok(errors.some((error) => error.includes('always 规则不存在')));
+    assert.ok(!errors.some((error) => error.includes('always 规则不存在')));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -130,8 +115,8 @@ test('索引含必读门禁与按需', () => {
     assert.doesNotMatch(agents, /rules:plan|rules:mark|rules:ensure/);
     assert.match(agents, /# 必读门禁（强制，先于一切操作）/);
     assert.match(agents, /违反视为任务未完成/);
-    assert.match(agents, /`docs\/agents\/core\/规则体系\.md` — 启动必读全文。/);
     assert.match(agents, /`docs\/agents\/release\/发布规则\.md` — 启动必读全文。/);
+    assert.doesNotMatch(agents, /core\/规则体系\.md` — 启动必读全文/);
     assert.ok(agents.indexOf('# 必读门禁') < agents.indexOf('## 规则索引'));
     assert.match(agents, /### 按需[\s\S]*project\/项目规则/);
     assert.doesNotMatch(agents, /### 按需[\s\S]*release\/发布规则/);

@@ -13,7 +13,10 @@ export const discoverRuleRoots = (root, { maxDepth = 6 } = {}) => {
       if (!entry.isDirectory() || entry.name === 'node_modules' || entry.name === '.git') continue;
       if (entry.name === 'docs' || entry.name === 'dist' || entry.name === 'coverage') continue;
       const sub = path.join(dir, entry.name);
-      if (fs.existsSync(path.join(sub, 'docs', 'agents')) && fs.existsSync(path.join(sub, '.git'))) {
+      if (
+        fs.existsSync(path.join(sub, 'docs', 'agents')) &&
+        fs.existsSync(path.join(sub, '.git'))
+      ) {
         found.push(path.relative(root, sub).split(path.sep).join('/'));
       }
       walk(sub, depth + 1);
@@ -59,8 +62,8 @@ const checkStandaloneMounts = (repo, rel, fail) => {
 
 const checkRuleScripts = (pkg, rel, fail) => {
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-  if (!deps['@uilo/cli-rules']) {
-    fail(`${rel} 缺少 devDependency @uilo/cli-rules（独立 clone 无法校验规则）`);
+  if (!deps['@uilo/config']) {
+    fail(`${rel} 缺少 devDependency @uilo/config（独立 clone 无法校验规则）`);
   }
   const scripts = Object.values(pkg.scripts || {});
   if (!scripts.some((value) => /uilo-rules|node\s+src\/cli\.mjs/.test(String(value)))) {
@@ -69,7 +72,7 @@ const checkRuleScripts = (pkg, rel, fail) => {
 };
 
 const checkPackage = (repo, rel, fail, warn) => {
-  if (rel === 'packages/cli/packages/rules') return;
+  if (rel === 'packages/cli/packages/config') return;
   const pkgFile = path.join(repo, 'package.json');
   if (!fs.existsSync(pkgFile)) {
     if (!fs.existsSync(path.join(repo, 'Cargo.toml')))
@@ -154,7 +157,13 @@ const syncRepo = (repo, rel, ctx) => {
   syncAgentsFile(payload);
 };
 
-export function runAgents({ root, mode = 'write', dryRun = false, strict = false, lenient = false } = {}) {
+export function runAgents({
+  root,
+  mode = 'write',
+  dryRun = false,
+  strict = false,
+  lenient = false,
+} = {}) {
   const failures = [];
   const warnings = [];
   const actions = [];
