@@ -3,6 +3,11 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
+import { createRulesCli } from './cli-i18n.mjs';
+
+const { i18n } = createRulesCli(process.argv.slice(2));
+const t = (key, params) => i18n.format(key, params);
+
 export const RULE_THEME_NAMES = [
   'core',
   'testing',
@@ -449,22 +454,20 @@ const cmdCheck = (root, options) => {
   const config = readRulesConfig(root);
   if (config.error) {
     console.error(config.error);
-    console.error('规则索引校验：失败 1 项');
+    console.error(t('cli.rules.ruleIndexFailed', { count: 1 }));
     return 1;
   }
   const actual = fs.existsSync(indexFile) ? fs.readFileSync(indexFile, 'utf8') : '';
   if (!actual) {
-    console.log(`提示：${path.relative(root, indexFile)} 未生成，运行 uilo-rules index --write`);
+    console.log(t('cli.rules.ruleIndexHint', { file: path.relative(root, indexFile) }));
     return 0;
   }
   if (actual !== composeAgents(root, rules, config)) {
-    console.error(
-      `${path.relative(root, indexFile)}: 产物与规则源不一致（运行 uilo-rules index --write）`,
-    );
-    console.error('规则索引校验：失败 1 项');
+    console.error(t('cli.rules.ruleIndexOutdated', { file: path.relative(root, indexFile) }));
+    console.error(t('cli.rules.ruleIndexFailed', { count: 1 }));
     return 1;
   }
-  console.log(`规则索引校验：通过（${rules.length} 条）`);
+  console.log(t('cli.rules.ruleIndexPassed', { count: rules.length }));
   return 0;
 };
 
@@ -475,10 +478,10 @@ const cmdValidate = (root, options) => {
   });
   if (result.errors.length) {
     for (const error of result.errors) console.error(`- ${error}`);
-    console.error(`规则校验：失败 ${result.errors.length} 项`);
+    console.error(t('cli.rules.validateFailed', { count: result.errors.length }));
     return 1;
   }
-  console.log(`规则校验：通过（${result.rules.length} 条）`);
+  console.log(t('cli.rules.validatePassed', { count: result.rules.length }));
   return 0;
 };
 

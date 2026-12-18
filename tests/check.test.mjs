@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'cli.mjs');
 
-const run = (cwd) => spawnSync(process.execPath, [cli], { cwd, encoding: 'utf8' });
+const run = (cwd, args = []) =>
+  spawnSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8' });
 const tempRoot = () => mkdtemp(join(tmpdir(), 'uilo-rules-'));
 
 test('缺少 AGENTS.md 时失败', async (t) => {
@@ -30,5 +31,7 @@ test('引用与规则目录齐全时通过', async (t) => {
 
   const result = run(root);
   assert.equal(result.status, 0);
-  assert.match(result.stdout, /规则校验：通过/);
+  assert.match(result.stdout, /Rules check passed/);
+  const zh = run(root, ['--lang', 'zh-CN']);
+  assert.match(zh.stdout, /规则校验：通过/);
 });

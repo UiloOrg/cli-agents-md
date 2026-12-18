@@ -1,0 +1,61 @@
+{
+  "cli": {
+    "rules": {
+      "dryRun": "[dry-run] {action}",
+      "warn": "警告：{message}",
+      "fail": "失败：{message}",
+      "agentsCheck": "子库规则索引校验",
+      "agentsWrite": "子库规则索引同步",
+      "rulesFiles": "规则文件检查",
+      "i18nTitle": "国际化检查",
+      "subTitle": "复合组件检查",
+      "checkTitle": "规则校验",
+      "summary": "{title}：{status}；失败 {failures} 项，警告 {warnings} 项。",
+      "passed": "通过",
+      "failed": "失败",
+      "i18nPassed": "国际化检查：通过（{count} 个组件）",
+      "i18nFailed": "国际化检查：失败 {count} 项",
+      "subPassed": "复合组件检查：通过（{count} 个内部组件）",
+      "subFailed": "复合组件检查：失败 {count} 项",
+      "checkPassed": "规则校验：通过",
+      "checkFailed": "规则校验：失败 {count} 项",
+      "ruleIndexFailed": "规则索引校验：失败 {count} 项",
+      "ruleIndexHint": "提示：{file} 未生成，运行 uilo-rules index --write",
+      "ruleIndexOutdated": "{file}：产物与规则源不一致（运行 uilo-rules index --write）",
+      "ruleIndexPassed": "规则索引校验：通过（{count} 条）",
+      "validateFailed": "规则校验：失败 {count} 项",
+      "validatePassed": "规则校验：通过（{count} 条）",
+      "agentsDirectCheck": "校验子库规则索引",
+      "agentsDirectWrite": "同步子库规则索引",
+      "summaryWithActions": "{title}：{status}；失败 {failures} 项，警告 {warnings} 项，处理 {actions} 项。",
+      "result": "结果",
+      "help": {
+        "description": "Uilo 规则与组件结构校验 CLI",
+        "root": "仓库根目录",
+        "component": "组件包目录",
+        "components": "分类列表（逗号分隔）",
+        "state": "状态目录",
+        "noLocal": "排除本地规则",
+        "lang": "输出语言",
+        "json": "结构化输出",
+        "command": {
+          "index": "生成或检查规则索引",
+          "validate": "校验规则文件",
+          "check": "默认规则与组件检查",
+          "agents": "同步或校验子库规则索引",
+          "checkRules": "检查规则文件",
+          "checkI18n": "检查国际化配置",
+          "checkSubComponents": "检查复合组件清单"
+        },
+        "option": {
+          "write": "写入索引",
+          "check": "检查模式",
+          "file": "索引文件路径",
+          "dryRun": "只展示不写盘",
+          "strict": "严格模式",
+          "lenient": "宽松模式"
+        }
+      }
+    }
+  }
+}

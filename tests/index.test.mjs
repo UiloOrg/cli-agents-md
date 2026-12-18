@@ -172,7 +172,7 @@ test('CLI：validate 与 index --write/--check', () => {
     fs.appendFileSync(path.join(root, 'AGENTS.md'), '\n人工改动\n');
     const stale = run(['index', '--check']);
     assert.equal(stale.status, 1);
-    assert.match(stale.stderr, /产物与规则源不一致/);
+    assert.match(stale.stderr, /output differs from rule sources/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

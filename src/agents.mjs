@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { createRulesCli } from './cli-i18n.mjs';
 import { collectRules, composeAgents, readRulesConfig, writeAgentsIndex } from './index.mjs';
 
 export const discoverRuleRoots = (root, { maxDepth = 6 } = {}) => {
@@ -188,6 +189,9 @@ export function runAgents({
   return { failures, warnings, actions };
 }
 
+const { i18n } = createRulesCli(process.argv.slice(2));
+const t = (key, params) => i18n.format(key, params);
+
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMain) {
@@ -198,13 +202,22 @@ if (isMain) {
   const lenient = args.has('--lenient');
   const result = runAgents({ root: process.cwd(), mode, dryRun, strict, lenient });
 
-  for (const action of result.actions) console.log(`${dryRun ? '[dry-run] ' : ''}${action}`);
-  for (const warning of result.warnings) console.log(`警告：${warning}`);
-  for (const failure of result.failures) console.error(`失败：${failure}`);
+  for (const action of result.actions) {
+    console.log(dryRun ? t('cli.rules.dryRun', { action }) : action);
+  }
+  for (const warning of result.warnings) console.log(t('cli.rules.warn', { message: warning }));
+  for (const failure of result.failures) console.error(t('cli.rules.fail', { message: failure }));
 
-  const label = mode === 'check' ? '校验子库规则索引' : '同步子库规则索引';
+  const title =
+    mode === 'check' ? t('cli.rules.agentsDirectCheck') : t('cli.rules.agentsDirectWrite');
   console.log(
-    `\n${label}：${result.failures.length === 0 ? '通过' : '失败'}；失败 ${result.failures.length} 项，警告 ${result.warnings.length} 项${result.actions.length ? `，处理 ${result.actions.length} 项` : ''}。`,
+    `\n${t('cli.rules.summaryWithActions', {
+      title,
+      status: result.failures.length === 0 ? t('cli.rules.passed') : t('cli.rules.failed'),
+      failures: result.failures.length,
+      warnings: result.warnings.length,
+      actions: result.actions.length,
+    })}`,
   );
   if (result.failures.length > 0) process.exit(1);
 }

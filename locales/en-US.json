@@ -1,0 +1,61 @@
+{
+  "cli": {
+    "rules": {
+      "dryRun": "[dry-run] {action}",
+      "warn": "Warning: {message}",
+      "fail": "Failure: {message}",
+      "agentsCheck": "Sub-repository rules index check",
+      "agentsWrite": "Sub-repository rules index sync",
+      "rulesFiles": "Rule files check",
+      "i18nTitle": "I18n check",
+      "subTitle": "Composite component check",
+      "checkTitle": "Rules check",
+      "summary": "{title}: {status}; {failures} failures, {warnings} warnings.",
+      "passed": "passed",
+      "failed": "failed",
+      "i18nPassed": "I18n check passed ({count} components)",
+      "i18nFailed": "I18n check failed: {count} issues",
+      "subPassed": "Composite component check passed ({count} internal components)",
+      "subFailed": "Composite component check failed: {count} issues",
+      "checkPassed": "Rules check passed",
+      "checkFailed": "Rules check failed: {count} issues",
+      "ruleIndexFailed": "Rules index check failed: {count} issues",
+      "ruleIndexHint": "Hint: {file} is not generated; run uilo-rules index --write",
+      "ruleIndexOutdated": "{file}: output differs from rule sources (run uilo-rules index --write)",
+      "ruleIndexPassed": "Rules index check passed ({count} rules)",
+      "validateFailed": "Rules check failed: {count} issues",
+      "validatePassed": "Rules check passed ({count} rules)",
+      "agentsDirectCheck": "Check sub-repository rules index",
+      "agentsDirectWrite": "Sync sub-repository rules index",
+      "summaryWithActions": "{title}: {status}; {failures} failures, {warnings} warnings, {actions} actions.",
+      "result": "Result",
+      "help": {
+        "description": "Uilo rules and component structure CLI",
+        "root": "Repository root",
+        "component": "Component package directory",
+        "components": "Comma separated categories",
+        "state": "State directory",
+        "noLocal": "Exclude local rules",
+        "lang": "Output language",
+        "json": "Structured output",
+        "command": {
+          "index": "Generate or check the rules index",
+          "validate": "Validate rule files",
+          "check": "Run the default rules and component checks",
+          "agents": "Sync or check sub-repository rules indexes",
+          "checkRules": "Check rule files",
+          "checkI18n": "Check i18n configuration",
+          "checkSubComponents": "Check the composite component list"
+        },
+        "option": {
+          "write": "Write the index",
+          "check": "Check mode",
+          "file": "Index file path",
+          "dryRun": "Show actions without writing",
+          "strict": "Strict mode",
+          "lenient": "Lenient mode"
+        }
+      }
+    }
+  }
+}

@@ -169,7 +169,7 @@ test('组件独立目录可直接运行 CLI 检查', async () => {
     const component = join(root, 'packages/kit/packages/basic/outer');
     const result = runCli(['check-sub-components', '--component', component], root);
     assert.equal(result.status, 0);
-    assert.match(result.stdout, /复合组件检查：通过/);
+    assert.match(result.stdout, /Composite component check passed/);
   });
 });
 

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { createRulesCli } from './cli-i18n.mjs';
 import {
   agentsBodyBytes,
   collectRules,
@@ -330,16 +331,19 @@ export function runRulesCheck(options = {}) {
   return { failures, warnings };
 }
 
+const { i18n } = createRulesCli(process.argv.slice(2));
+const t = (key, params) => i18n.format(key, params);
+
 const isMain =
   Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isMain) {
   const { failures, warnings } = runRulesCheck({ root: process.cwd() });
-  for (const message of warnings) console.log(`警告：${message}`);
-  for (const message of failures) console.log(`失败：${message}`);
+  for (const message of warnings) console.log(t('cli.rules.warn', { message }));
+  for (const message of failures) console.log(t('cli.rules.fail', { message }));
 
   console.log(
-    `\n结果：${failures.length === 0 ? '通过' : '失败'}；失败 ${failures.length} 项，警告 ${warnings.length} 项。`,
+    `\n${t('cli.rules.summary', { title: t('cli.rules.result'), status: failures.length === 0 ? t('cli.rules.passed') : t('cli.rules.failed'), failures: failures.length, warnings: warnings.length })}`,
   );
   if (failures.length > 0) process.exit(1);
 }

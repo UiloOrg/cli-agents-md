@@ -228,7 +228,7 @@ test('组件目录可直接运行 check-i18n', async () => {
       encoding: 'utf8',
     });
     assert.equal(result.status, 0);
-    assert.match(result.stdout, /国际化检查：通过/);
+    assert.match(result.stdout, /I18n check passed/);
   });
 });
 
