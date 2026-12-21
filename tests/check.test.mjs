@@ -12,6 +12,19 @@ const run = (cwd, args = []) =>
   spawnSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8' });
 const tempRoot = () => mkdtemp(join(tmpdir(), 'uilo-rules-'));
 
+const writeRule = async (root) => {
+  const rule = (name, description) =>
+    `---\nname: ${name}\ndescription: ${description}\n---\n\n# 规则\n`;
+  await writeFile(
+    join(root, 'docs', 'agents', 'core', '架构与仓库.md'),
+    rule('core-architecture', '改架构时读取。'),
+  );
+  await writeFile(
+    join(root, 'docs', 'agents', 'core', '函数拆分规范.md'),
+    rule('core-function-split', '拆分函数时读取。'),
+  );
+};
+
 test('缺少 AGENTS.md 时失败', async (t) => {
   const root = await tempRoot();
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -26,12 +39,14 @@ test('引用与规则目录齐全时通过', async (t) => {
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'docs', 'agents', 'core'), { recursive: true });
   await writeFile(join(root, 'docs', 'agents', 'AGENTS.md'), '# 规则\n');
-  await writeFile(join(root, 'docs', 'agents', 'core', '架构与仓库.md'), '# 规则\n');
-  await writeFile(join(root, 'AGENTS.md'), '见 `docs/agents/core/架构与仓库.md`。\n');
+  await writeRule(root);
+  const fixed = run(root, ['fix', '--only', 'agents']);
+  assert.equal(fixed.status, 0, fixed.stderr);
 
   const result = run(root);
-  assert.equal(result.status, 0);
+  assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Rules check passed/);
   const zh = run(root, ['--lang', 'zh-CN']);
+  assert.equal(zh.status, 0, zh.stderr);
   assert.match(zh.stdout, /规则校验：通过/);
 });

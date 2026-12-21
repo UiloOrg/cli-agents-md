@@ -1,12 +1,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import { createRulesCli } from './cli-i18n.mjs';
-
-const { i18n } = createRulesCli(process.argv.slice(2));
-const t = (key, params) => i18n.format(key, params);
+import { loadUiloConfig } from '@uilo/config/docs';
 
 export const RULE_THEME_NAMES = [
   'core',
@@ -20,12 +16,6 @@ export const RULE_THEME_NAMES = [
   'workspace',
 ];
 
-const CONFIG_FILES = [
-  'rules.config.ts',
-  'rules.config.mjs',
-  'rules.config.js',
-  'rules.config.json',
-];
 const EXCLUDED = new Set(['README.md', 'AGENTS.md']);
 const SKIP_DIRS = new Set([
   'node_modules',
@@ -238,8 +228,6 @@ export function collectRules(root, options = {}) {
   };
 }
 
-const requireConfig = createRequire(import.meta.url);
-
 const normalizeRulesConfig = (raw) => ({
   always: Array.isArray(raw?.always)
     ? raw.always.filter((id) => typeof id === 'string' && id.trim())
@@ -251,24 +239,12 @@ const normalizeRulesConfig = (raw) => ({
 });
 
 export const readRulesConfig = (root) => {
-  const name = CONFIG_FILES.find((file) => fs.existsSync(path.join(root, file)));
-  if (!name) return normalizeRulesConfig({});
-
-  const file = path.join(root, name);
-  try {
-    if (name.endsWith('.json')) {
-      return normalizeRulesConfig(JSON.parse(fs.readFileSync(file, 'utf8')));
-    }
-    Reflect.deleteProperty(requireConfig.cache, requireConfig.resolve(file));
-    const loaded = requireConfig(file);
-    return normalizeRulesConfig(loaded?.default ?? loaded);
-  } catch (error) {
-    return { ...normalizeRulesConfig({}), error: `${name} 无法加载：${error.message}` };
-  }
+  const loaded = loadUiloConfig(root, { fresh: true });
+  if (loaded.error) return { ...normalizeRulesConfig({}), error: loaded.error };
+  return normalizeRulesConfig(loaded.config?.rules ?? {});
 };
 
-export const readResidentBody = (root, rule) =>
-  fs.readFileSync(path.join(root, rule.path), 'utf8').trim();
+const readResidentBody = (root, rule) => fs.readFileSync(path.join(root, rule.path), 'utf8').trim();
 
 const residentWithMeta = (raw, rule) => {
   const parsed = parseFrontmatter(raw);
@@ -284,7 +260,7 @@ const residentWithMeta = (raw, rule) => {
   return body ? `${note}\n\n${body}` : note;
 };
 
-export const buildResidentSection = (root, rules, config) => {
+const buildResidentSection = (root, rules, config) => {
   const byId = new Map(rules.map((rule) => [rule.id, rule]));
   return config.resident
     .flatMap((id) => {
@@ -294,7 +270,7 @@ export const buildResidentSection = (root, rules, config) => {
     .join('\n\n');
 };
 
-export const alwaysIds = (config) => [...new Set(config.always)];
+const alwaysIds = (config) => [...new Set(config.always)];
 
 const validateShape = (rule, errors) => {
   if (rule.name === undefined || rule.name === '') errors.push(`${rule.path}: 缺少 name`);
@@ -321,7 +297,7 @@ const validateTopLevel = (meta, rule, errors) => {
 const checkConfigIds = (config, errors) => {
   for (const id of config.resident) {
     if (config.always.includes(id)) {
-      errors.push(`rules.config: ${id} 不能同时为 always 与 resident`);
+      errors.push(`uilo.config rules: ${id} 不能同时为 always 与 resident`);
     }
   }
 };
@@ -374,7 +350,7 @@ export function validateRules(root, { stateDir, includeLocal = true } = {}) {
   return { errors, rules };
 }
 
-export const readOptional = (file) => {
+const readOptional = (file) => {
   try {
     return fs.readFileSync(file, 'utf8').trim();
   } catch {
@@ -390,7 +366,7 @@ const line = (rule) =>
 const visibleRules = (rules) =>
   rules.filter((rule) => rule.scope !== 'local').sort((a, b) => a.id.localeCompare(b.id));
 
-export const buildGateSection = (rules, config) => {
+const buildGateSection = (rules, config) => {
   const always = visibleRules(rules).filter((rule) => alwaysIds(config).includes(rule.id));
   if (!always.length) return '';
   const ids = always.map((rule) => `\`${rule.id}\``).join('、');
@@ -406,7 +382,7 @@ export const buildGateSection = (rules, config) => {
   ].join('\n');
 };
 
-export const buildIndexSection = (rules, config) => {
+const buildIndexSection = (rules, config) => {
   const others = visibleRules(rules).filter(
     (rule) => !alwaysIds(config).includes(rule.id) && !config.resident.includes(rule.id),
   );
@@ -421,7 +397,7 @@ export const buildIndexSection = (rules, config) => {
 };
 
 const AGENTS_NOTE =
-  '> 生成物：由 `uilo-rules index --write` 从 `AGENTS.project.md` + `AGENTS.local.md` + 规则索引生成，勿手改；改规则源后重新生成。';
+  '> 生成物：由 `uilo-rules fix` 从 `AGENTS.project.md` + `AGENTS.local.md` + 规则索引生成，勿手改；改规则源后重新生成。';
 
 export const composeAgents = (root, rules, config, { withIndex = true } = {}) => {
   const project = readOptional(path.join(root, 'AGENTS.project.md'));
@@ -443,82 +419,3 @@ export const writeAgentsIndex = (root, rules, config, file) => {
   fs.renameSync(tmp, target);
   return target;
 };
-
-const cmdCheck = (root, options) => {
-  const indexFile = path.resolve(root, options.value('--file') || 'AGENTS.md');
-  const { rules } = collectRules(root, {
-    stateDir: options.stateDir,
-    includeLocal: false,
-    useCache: false,
-  });
-  const config = readRulesConfig(root);
-  if (config.error) {
-    console.error(config.error);
-    console.error(t('cli.rules.ruleIndexFailed', { count: 1 }));
-    return 1;
-  }
-  const actual = fs.existsSync(indexFile) ? fs.readFileSync(indexFile, 'utf8') : '';
-  if (!actual) {
-    console.log(t('cli.rules.ruleIndexHint', { file: path.relative(root, indexFile) }));
-    return 0;
-  }
-  if (actual !== composeAgents(root, rules, config)) {
-    console.error(t('cli.rules.ruleIndexOutdated', { file: path.relative(root, indexFile) }));
-    console.error(t('cli.rules.ruleIndexFailed', { count: 1 }));
-    return 1;
-  }
-  console.log(t('cli.rules.ruleIndexPassed', { count: rules.length }));
-  return 0;
-};
-
-const cmdValidate = (root, options) => {
-  const result = validateRules(root, {
-    stateDir: options.stateDir,
-    includeLocal: options.includeLocal,
-  });
-  if (result.errors.length) {
-    for (const error of result.errors) console.error(`- ${error}`);
-    console.error(t('cli.rules.validateFailed', { count: result.errors.length }));
-    return 1;
-  }
-  console.log(t('cli.rules.validatePassed', { count: result.rules.length }));
-  return 0;
-};
-
-const readOptions = (argv, root) => {
-  const has = (name) => argv.includes(name);
-  const value = (name) => {
-    const index = argv.indexOf(name);
-    return index >= 0 ? argv[index + 1] : '';
-  };
-  return {
-    has,
-    value,
-    stateDir: path.resolve(root, value('--state') || '.kilo/state'),
-    includeLocal: !has('--no-local'),
-    json: has('--json'),
-  };
-};
-
-export function runRulesCommand(command, argv, root) {
-  const options = readOptions(argv, root);
-  if (command === 'index' && options.has('--write')) {
-    const { rules } = collectRules(root, {
-      stateDir: options.stateDir,
-      includeLocal: false,
-      useCache: false,
-    });
-    const config = readRulesConfig(root);
-    if (config.error) {
-      console.error(config.error);
-      return 1;
-    }
-    const target = writeAgentsIndex(root, rules, config, options.value('--file'));
-    console.log(
-      `已生成规则索引：${path.relative(root, target)}（${rules.filter((rule) => rule.scope !== 'local').length} 条）`,
-    );
-    return 0;
-  }
-  if (command === 'validate') return cmdValidate(root, options);
-  return cmdCheck(root, options);
-}

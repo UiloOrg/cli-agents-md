@@ -1,14 +1,16 @@
 {
   "name": "@uilo/cli-rules",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Uilo 规则与组件结构校验 CLI",
   "type": "module",
   "bin": {
     "uilo-rules": "./src/cli.mjs"
   },
   "exports": {
-    ".": "./src/index.mjs",
-    "./cli": "./src/cli.mjs"
+    ".": {
+      "types": "./src/index.d.mts",
+      "import": "./src/index.mjs"
+    }
   },
   "files": [
     "src",
@@ -19,14 +21,14 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "test": "node --test tests/*.test.mjs",
-    "test:rules": "node src/cli.mjs index --write && node src/cli.mjs validate && node src/cli.mjs check-rules && node src/cli.mjs index --check && node src/cli.mjs check",
+    "test:rules": "node src/cli.mjs check",
     "ci": "uilo-ci",
     "prepare": "simple-git-hooks",
     "release": "uilo-release"
   },
   "devDependencies": {
     "@uilo/cli-publish": "^0.1.2",
-    "@uilo/config": "^0.2.12",
+    "@uilo/config": "^0.2.19",
     "eslint": "^9.17.0",
     "lint-staged": "^15.2.11",
     "prettier": "^3.4.2",
@@ -50,7 +52,7 @@
   },
   "dependencies": {
     "@uilo/cli-i18n": "^0.1.0",
-    "@uilo/config": "^0.2.12",
+    "@uilo/config": "^0.2.19",
     "commander": "^12.1.0"
   }
 }

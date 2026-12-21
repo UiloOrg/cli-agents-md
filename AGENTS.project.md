@@ -5,7 +5,7 @@
 
 ## 差异
 
-- 定位：规则与组件结构校验 CLI，提供 `uilo-rules` 命令；只读取使用侧 `rules.config`。
+- 定位：规则与组件结构校验 CLI，提供 `uilo-rules` 命令；只读取使用侧 `uilo.config.*` 的 `rules` 段（兼容旧 `rules.config.*`）。
 - 配置来源：规则域对象由 `@uilo/config/rules` 提供，本包不复制配置正文。
 - 命令：`pnpm install`、`pnpm test`、`pnpm lint`
 

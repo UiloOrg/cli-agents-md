@@ -162,11 +162,16 @@ test('缓存只解析变化文件', () => {
 
 test('CLI：validate 与 index --write/--check', () => {
   const root = makeProject();
+  write(
+    root,
+    'docs/agents/core/函数拆分规范.md',
+    rule({ name: '"rule-split"', description: '"拆分函数时读取"' }, '# 函数拆分规范\n'),
+  );
   const state = path.join(root, '.cli-state');
   const run = makeRunner(root, state);
   try {
-    assert.equal(run(['validate']).status, 0);
     assert.equal(run(['index', '--write']).status, 0);
+    assert.equal(run(['validate']).status, 0);
     assert.equal(run(['index', '--check']).status, 0);
 
     fs.appendFileSync(path.join(root, 'AGENTS.md'), '\n人工改动\n');

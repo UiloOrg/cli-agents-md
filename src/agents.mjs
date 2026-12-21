@@ -12,8 +12,9 @@ export const discoverRuleRoots = (root, { maxDepth = 6 } = {}) => {
     if (depth > maxDepth || !fs.existsSync(dir)) return;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name === 'node_modules' || entry.name === '.git') continue;
-      if (entry.name === 'docs' || entry.name === 'dist' || entry.name === 'coverage') continue;
       const sub = path.join(dir, entry.name);
+      if (entry.name === 'dist' || entry.name === 'coverage') continue;
+      if (entry.name === 'docs' && !fs.existsSync(path.join(sub, 'package.json'))) continue;
       if (
         fs.existsSync(path.join(sub, 'docs', 'agents')) &&
         fs.existsSync(path.join(sub, '.git'))
@@ -92,19 +93,25 @@ const checkPackage = (repo, rel, fail, warn) => {
 };
 
 const syncAgentsFile = ({ repo, rel, rules, config, ctx }) => {
-  const { options, fail, actions } = ctx;
+  const { options, fail, actions, fixes } = ctx;
   const agentsFile = path.join(repo, 'AGENTS.md');
   const actual = fs.existsSync(agentsFile) ? fs.readFileSync(agentsFile, 'utf8') : '';
   const expected = composeAgents(repo, rules, config);
   if (actual === expected) return;
+  const relFile = rel === '.' ? 'AGENTS.md' : `${rel}/AGENTS.md`;
   if (options.mode === 'check') {
     fail(
-      `${rel}/AGENTS.md ${actual ? '产物与规则源不一致' : '缺少产物（运行 uilo-rules index --write）'}`,
+      `${rel}/AGENTS.md ${actual ? '产物与规则源不一致' : '缺少产物（运行 uilo-rules fix --only agents）'}`,
     );
     return;
   }
   if (!options.dryRun) writeAgentsIndex(repo, rules, config);
-  actions.push(`${actual ? '更新' : '写入'}规则索引 ${rel}/AGENTS.md`);
+  actions.push(`${actual ? '更新' : '写入'}规则索引 ${relFile}`);
+  fixes.push({
+    code: actual ? 'agents/updated' : 'agents/generated',
+    path: relFile,
+    action: actual ? 'update' : 'write',
+  });
 };
 
 /** 通用运行约定由规则层提供，子仓 project 只写差异；命中模板行即视为违规。 */
@@ -164,13 +171,15 @@ export function runAgents({
   dryRun = false,
   strict = false,
   lenient = false,
+  skipRoot = false,
 } = {}) {
   const failures = [];
   const warnings = [];
   const actions = [];
+  const fixes = [];
   const fail = (message) => failures.push(message);
   const warn = (message) => warnings.push(message);
-  const repos = ['.', ...discoverRuleRoots(root)];
+  const repos = [...(skipRoot ? [] : ['.']), ...discoverRuleRoots(root)];
 
   for (const rel of repos) {
     const failForRepo = rel === '.' || !lenient ? fail : warn;
@@ -179,6 +188,7 @@ export function runAgents({
       fail: failForRepo,
       warn,
       actions,
+      fixes,
     });
   }
 
@@ -186,15 +196,14 @@ export function runAgents({
     failures.push(...warnings);
     warnings.length = 0;
   }
-  return { failures, warnings, actions };
+  return { failures, warnings, actions, fixes };
 }
-
-const { i18n } = createRulesCli(process.argv.slice(2));
-const t = (key, params) => i18n.format(key, params);
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMain) {
+  const { i18n } = createRulesCli(process.argv.slice(2));
+  const t = (key, params) => i18n.format(key, params);
   const args = new Set(process.argv.slice(2));
   const mode = args.has('--check') ? 'check' : 'write';
   const dryRun = args.has('--dry-run');

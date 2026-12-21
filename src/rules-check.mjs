@@ -104,7 +104,7 @@ export function checkGithubTokenRule(root, fail) {
   const agentsFile = path.join(root, 'AGENTS.md');
   const agents = fs.existsSync(agentsFile) ? fs.readFileSync(agentsFile, 'utf8') : '';
   // 子仓 AGENTS.md 是生成物，内容由规则索引决定；结论只校验在手写规则源上。
-  const generated = agents.includes('生成物：由 `uilo-rules index --write`');
+  const generated = agents.includes('生成物：由 `uilo-rules');
   if (
     !generated &&
     !agents.includes(`security find-generic-password -s ${GITHUB_TOKEN_SERVICE} -w`)
@@ -331,13 +331,12 @@ export function runRulesCheck(options = {}) {
   return { failures, warnings };
 }
 
-const { i18n } = createRulesCli(process.argv.slice(2));
-const t = (key, params) => i18n.format(key, params);
-
 const isMain =
   Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isMain) {
+  const { i18n } = createRulesCli(process.argv.slice(2));
+  const t = (key, params) => i18n.format(key, params);
   const { failures, warnings } = runRulesCheck({ root: process.cwd() });
   for (const message of warnings) console.log(t('cli.rules.warn', { message }));
   for (const message of failures) console.log(t('cli.rules.fail', { message }));

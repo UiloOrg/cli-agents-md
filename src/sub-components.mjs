@@ -83,13 +83,35 @@ const collectPackage = (dir, name) => {
   return { name, dir, files };
 };
 
+const KIT_CATEGORIES = [
+  'basic',
+  'form',
+  'feedback',
+  'layout',
+  'navigation',
+  'overlay',
+  'data',
+  'commons',
+  'hooks',
+  'functions',
+];
+
+const kitPackagesBase = (root) => {
+  const nested = join(root, KIT_PACKAGES);
+  if (existsSync(nested)) return nested;
+  const direct = join(root, 'packages');
+  if (!existsSync(direct)) return null;
+  const hasCategory = KIT_CATEGORIES.some((category) => existsSync(join(direct, category)));
+  return hasCategory ? direct : null;
+};
+
 /** 仓库模式：扫描 kit 下所有组件包；组件模式：只扫描传入目录。 */
 export const scanComponents = (root, component = false) => {
-  if (component || !existsSync(join(root, KIT_PACKAGES))) {
+  const base = component ? null : kitPackagesBase(root);
+  if (!base) {
     const name = hasUiloComponent(root);
     return name ? [collectPackage(root, name)] : [];
   }
-  const base = join(root, KIT_PACKAGES);
   const packages = [];
   for (const category of readdirSync(base, { withFileTypes: true })) {
     if (!category.isDirectory()) continue;
