@@ -1,7 +1,7 @@
 {
   "name": "@uilo/cli-rules",
-  "version": "0.3.0",
-  "description": "Uilo 规则与组件结构校验 CLI",
+  "version": "0.4.0",
+  "description": "Uilo 规则文档构建器与校验 CLI",
   "type": "module",
   "bin": {
     "uilo-rules": "./src/cli.mjs"

@@ -199,7 +199,7 @@ test('组件根目录执行 uilo-rules check 自动检查 subComponents', async 
     await write(join(root, 'docs/agents/AGENTS.md'), '# 规则\n');
     await mkdir(join(root, 'tests'), { recursive: true });
 
-    const result = runCli([], root);
+    const result = runCli(['check'], root);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /subComponents/);
   });

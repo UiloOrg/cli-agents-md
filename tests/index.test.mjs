@@ -6,7 +6,13 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { collectRules, composeAgents, parseFrontmatter, validateRules } from '../src/index.mjs';
+import {
+  collectRules,
+  composeAgents,
+  parseFrontmatter,
+  readRulesConfig,
+  validateRules,
+} from '../src/index.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cli = path.join(here, '..', 'src', 'cli.mjs');
@@ -58,6 +64,30 @@ test('parseFrontmatter 只解析 Skill 字段', () => {
   assert.equal(parsed.body.trim(), '# 标题');
 });
 
+test('readRulesConfig 默认 outputs 为 AGENTS.md 并校验 outputs', () => {
+  const root = makeProject();
+  try {
+    assert.deepEqual(readRulesConfig(root).outputs, ['AGENTS.md']);
+    write(
+      root,
+      'uilo.config.json',
+      JSON.stringify({ rules: { always: [], resident: [], outputs: ['CLAUDE.md'] } }),
+    );
+    const config = readRulesConfig(root);
+    assert.equal(config.error, null);
+    assert.deepEqual(config.outputs, ['CLAUDE.md']);
+
+    write(
+      root,
+      'uilo.config.json',
+      JSON.stringify({ rules: { always: [], resident: [], outputs: ['OTHER.md'] } }),
+    );
+    assert.match(readRulesConfig(root).error, /outputs 只支持/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('collectRules 扫描三层并排除 README/AGENTS', () => {
   const root = makeProject();
   try {
@@ -101,7 +131,7 @@ test('validateRules 发现缺失、非法 name、重复；未挂载的 always �
   }
 });
 
-test('索引含必读门禁与按需', () => {
+test('索引含必读门禁与分组按需', () => {
   const root = makeProject();
   try {
     write(root, CONFIG_FILE, JSON.stringify({ always: [RELEASE_RULE] }));
@@ -115,11 +145,14 @@ test('索引含必读门禁与按需', () => {
     assert.doesNotMatch(agents, /rules:plan|rules:mark|rules:ensure/);
     assert.match(agents, /# 必读门禁（强制，先于一切操作）/);
     assert.match(agents, /违反视为任务未完成/);
+    assert.match(agents, /> 基准目录：`[^`]+`/);
     assert.match(agents, /`docs\/agents\/release\/发布规则\.md` — 启动必读全文。/);
     assert.doesNotMatch(agents, /core\/规则体系\.md` — 启动必读全文/);
     assert.ok(agents.indexOf('# 必读门禁') < agents.indexOf('## 规则索引'));
-    assert.match(agents, /### 按需[\s\S]*project\/项目规则/);
-    assert.doesNotMatch(agents, /### 按需[\s\S]*release\/发布规则/);
+    assert.match(agents, /### 公共规则[\s\S]*- `core\/规则体系` — 开始需求时读取/);
+    assert.match(agents, /### 项目规则[\s\S]*- `项目规则` — 项目特定规则/);
+    assert.doesNotMatch(agents, /### 公共规则[\s\S]*release\/发布规则/);
+    assert.doesNotMatch(agents, /### 按需/);
     assert.doesNotMatch(agents, /### 必读/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

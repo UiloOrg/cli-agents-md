@@ -4,7 +4,14 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { createRulesCli } from './cli-i18n.mjs';
-import { collectRules, composeAgents, readRulesConfig, writeAgentsIndex } from './index.mjs';
+import {
+  buildRuleDocuments,
+  collectRules,
+  collectSkills,
+  composeAgents,
+  readRulesConfig,
+  ruleOutputFiles,
+} from './index.mjs';
 
 export const discoverRuleRoots = (root, { maxDepth = 6 } = {}) => {
   const found = [];
@@ -94,24 +101,29 @@ const checkPackage = (repo, rel, fail, warn) => {
 
 const syncAgentsFile = ({ repo, rel, rules, config, ctx }) => {
   const { options, fail, actions, fixes } = ctx;
-  const agentsFile = path.join(repo, 'AGENTS.md');
-  const actual = fs.existsSync(agentsFile) ? fs.readFileSync(agentsFile, 'utf8') : '';
   const expected = composeAgents(repo, rules, config);
-  if (actual === expected) return;
-  const relFile = rel === '.' ? 'AGENTS.md' : `${rel}/AGENTS.md`;
-  if (options.mode === 'check') {
-    fail(
-      `${rel}/AGENTS.md ${actual ? '产物与规则源不一致' : '缺少产物（运行 uilo-rules fix --only agents）'}`,
+  for (const file of ruleOutputFiles(config)) {
+    const target = path.join(repo, file);
+    const actual = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
+    if (actual === expected) continue;
+    const relFile = rel === '.' ? file : `${rel}/${file}`;
+    if (options.mode === 'check') {
+      fail(`${relFile} ${actual ? '产物与规则源不一致' : '缺少产物（运行 uilo-rules build）'}`);
+      continue;
+    }
+    const plans = buildRuleDocuments(repo, rules, config, {
+      dryRun: options.dryRun,
+      files: [file],
+    });
+    if (plans.length === 0) continue;
+    actions.push(`${actual ? '更新' : '写入'}规则文档 ${relFile}`);
+    fixes.push(
+      ...plans.map((plan) => ({
+        ...plan,
+        path: rel === '.' ? plan.path : `${rel}/${plan.path}`,
+      })),
     );
-    return;
   }
-  if (!options.dryRun) writeAgentsIndex(repo, rules, config);
-  actions.push(`${actual ? '更新' : '写入'}规则索引 ${relFile}`);
-  fixes.push({
-    code: actual ? 'agents/updated' : 'agents/generated',
-    path: relFile,
-    action: actual ? 'update' : 'write',
-  });
 };
 
 /** 通用运行约定由规则层提供，子仓 project 只写差异；命中模板行即视为违规。 */
@@ -136,7 +148,7 @@ const checkProjectDiffOnly = (repo, rel, fail) => {
 
 const loadRepoSettings = ({ repo, rel, ctx }) => {
   const { fail, warn } = ctx;
-  if (rel !== '.') {
+  if (rel !== '.' && ctx.validate) {
     checkPackage(repo, rel, fail, warn);
     checkStandaloneMounts(repo, rel, fail);
     checkProjectDiffOnly(repo, rel, fail);
@@ -146,12 +158,17 @@ const loadRepoSettings = ({ repo, rel, ctx }) => {
     fail(`${rel} 未解析到规则（检查 docs/agents 挂载）`);
     return null;
   }
-  if (!fs.existsSync(path.join(repo, 'AGENTS.project.md'))) {
+  if (ctx.validate && !fs.existsSync(path.join(repo, 'AGENTS.project.md'))) {
     warn(`${rel} 缺少 AGENTS.project.md（可选），仅生成规则索引`);
   }
   const config = readRulesConfig(repo);
   if (config.error) {
     fail(`${rel}: ${config.error}`);
+    return null;
+  }
+  const skills = collectSkills(repo, config);
+  if (skills.errors.length > 0) {
+    for (const message of skills.errors) fail(`${rel}: ${message}`);
     return null;
   }
   return { rules, config };
@@ -172,6 +189,8 @@ export function runAgents({
   strict = false,
   lenient = false,
   skipRoot = false,
+  workspace = true,
+  validate = true,
 } = {}) {
   const failures = [];
   const warnings = [];
@@ -179,12 +198,13 @@ export function runAgents({
   const fixes = [];
   const fail = (message) => failures.push(message);
   const warn = (message) => warnings.push(message);
-  const repos = [...(skipRoot ? [] : ['.']), ...discoverRuleRoots(root)];
+  const repos = [...(skipRoot ? [] : ['.']), ...(workspace ? discoverRuleRoots(root) : [])];
 
   for (const rel of repos) {
     const failForRepo = rel === '.' || !lenient ? fail : warn;
     syncRepo(path.resolve(root, rel), rel, {
       options: { mode, dryRun },
+      validate,
       fail: failForRepo,
       warn,
       actions,

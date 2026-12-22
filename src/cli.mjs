@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { Command, Option } from 'commander';
 
-import { runCheck, runFix, UsageError } from './check-runner.mjs';
+import { resolveFacets, runBuild, runCheck, UsageError } from './check-runner.mjs';
 import { createRulesCli } from './cli-i18n.mjs';
 import { createReportDocument, writeHumanReport, writeJsonReport } from './report.mjs';
 
@@ -60,21 +60,51 @@ const runOfficialCheck = (options, command) => {
   finish({ command: 'check', result });
 };
 
-const runOfficialFix = (options, command) => {
+const runOfficialBuild = (options, command) => {
   const opts = command.optsWithGlobals();
   const dryRun = Boolean(options.dryRun);
-  const result = runFix({
+  const result = runBuild({
     root: rootOf(opts),
-    only: options.only,
     options: {
-      ...commonOptions(opts),
       dryRun,
       workspace: Boolean(options.workspace),
       lenient: Boolean(options.lenient),
     },
-    translate: t,
   });
-  finish({ command: 'fix', result, fixes: result.fixes, dryRun });
+  finish({ command: 'build', result, fixes: result.fixes, dryRun });
+};
+
+const runLegacyFix = (options, command) => {
+  const opts = command.optsWithGlobals();
+  const root = rootOf(opts);
+  warnDeprecated('fix', 'uilo-rules build');
+  if (
+    options.only !== undefined &&
+    !resolveFacets({ root, only: options.only }).includes('agents')
+  ) {
+    const result = runCheck({
+      root,
+      only: options.only,
+      options: {
+        ...commonOptions(opts),
+        workspace: Boolean(options.workspace),
+        lenient: Boolean(options.lenient),
+      },
+      translate: t,
+    });
+    finish({ command: 'check', result });
+    return;
+  }
+  const dryRun = Boolean(options.dryRun);
+  const result = runBuild({
+    root,
+    options: {
+      dryRun,
+      workspace: Boolean(options.workspace),
+      lenient: Boolean(options.lenient),
+    },
+  });
+  finish({ command: 'build', result, fixes: result.fixes, dryRun });
 };
 
 const runLegacyValidate = (_options, command) => {
@@ -106,9 +136,9 @@ const runLegacyIndex = (options, command) => {
   const root = rootOf(opts);
   const runOptions = { ...commonOptions(opts), workspace: false };
   if (options.write) {
-    warnDeprecated('index --write', 'uilo-rules fix --only agents');
-    const result = runFix({ root, only: 'agents', options: runOptions, translate: t });
-    finish({ command: 'fix', result, fixes: result.fixes });
+    warnDeprecated('index --write', 'uilo-rules build');
+    const result = runBuild({ root, options: { workspace: false } });
+    finish({ command: 'build', result, fixes: result.fixes });
     return;
   }
   warnDeprecated('index', 'uilo-rules check --only agents');
@@ -127,14 +157,12 @@ const runLegacyAgents = (options, command) => {
   };
   if (options.write) {
     const dryRun = Boolean(options.dryRun);
-    warnDeprecated('agents --write', 'uilo-rules fix --only agents');
-    const result = runFix({
+    warnDeprecated('agents --write', 'uilo-rules build --workspace');
+    const result = runBuild({
       root,
-      only: 'agents',
-      options: { ...runOptions, dryRun },
-      translate: t,
+      options: { workspace: true, dryRun, lenient: true },
     });
-    finish({ command: 'fix', result, fixes: result.fixes, dryRun });
+    finish({ command: 'build', result, fixes: result.fixes, dryRun });
     return;
   }
   warnDeprecated('agents', 'uilo-rules check --only agents');
@@ -187,12 +215,20 @@ program
   .option('--no-color', t('cli.rules.help.noColor'))
   .option('--no-local', t('cli.rules.help.noLocal'))
   .addOption(new Option('--state <dir>', t('cli.rules.help.state')).hideHelp())
-  .addOption(new Option('--file <file>', t('cli.rules.help.file')).hideHelp())
   .configureHelp({ showGlobalOptions: true, sortSubcommands: true, sortOptions: true })
   .addHelpText('after', `\n${t('cli.rules.help.examples')}\n`);
 
 program
-  .command('check', { isDefault: true })
+  .command('build', { isDefault: true })
+  .description(t('cli.rules.help.command.build'))
+  .option('--dry-run', t('cli.rules.help.option.dryRun'))
+  .option('--workspace', t('cli.rules.help.option.workspace'))
+  .addOption(new Option('--lenient', t('cli.rules.help.option.lenient')).hideHelp())
+  .allowExcessArguments(false)
+  .action(runOfficialBuild);
+
+program
+  .command('check')
   .description(t('cli.rules.help.command.check'))
   .option('--only <facets>', t('cli.rules.help.option.only'))
   .option('--skip <facets>', t('cli.rules.help.option.skip'))
@@ -204,14 +240,14 @@ program
   .action(runOfficialCheck);
 
 program
-  .command('fix')
+  .command('fix', { hidden: true })
   .description(t('cli.rules.help.command.fix'))
   .option('--dry-run', t('cli.rules.help.option.dryRun'))
   .option('--only <facets>', t('cli.rules.help.option.only'))
   .option('--workspace', t('cli.rules.help.option.workspace'))
   .addOption(new Option('--lenient', t('cli.rules.help.option.lenient')).hideHelp())
   .allowExcessArguments(false)
-  .action(runOfficialFix);
+  .action(runLegacyFix);
 
 program
   .command('validate', { hidden: true })

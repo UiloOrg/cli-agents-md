@@ -16,15 +16,18 @@ export default defineUiloConfig({
   },
   docs: {
     package: {
-      title: { 'zh-CN': '规则校验工具', 'en-US': 'Rules CLI' },
+      title: { 'zh-CN': '规则文档构建器', 'en-US': 'Rules Builder' },
       summary: {
-        'zh-CN': '校验规则文件、组件结构、国际化与规则索引，并同步子仓规则。',
+        'zh-CN':
+          '按配置构建 AGENTS.md / CLAUDE.md 规则文档（分组规则索引、可选 skills glob 分组 Skill 索引与本地绝对基准目录），并提供规则与组件结构校验。',
         'en-US':
-          'Validates rule files, component structure, i18n and rule indexes, and syncs sub-repository rules.',
+          'Builds AGENTS.md / CLAUDE.md rule documents from config (grouped rule indexes, optional skills glob-groups Skill indexes and local absolute base directories) and provides rule and component structure checks.',
       },
       whenToUse: {
-        'zh-CN': '提交前或 CI 中检查规范，以及同步规则索引时使用。',
-        'en-US': 'Use before commits or in CI to check conventions and sync rule indexes.',
+        'zh-CN':
+          '生成规则文档、接入已有 skills 目录、同步子仓索引，或在提交前 / CI 中检查规范时使用。',
+        'en-US':
+          'Use to build rule documents, index an existing skills directory, sync sub-repository indexes, or check conventions before commits or in CI.',
       },
       kind: 'cli',
       name: '@uilo/cli-rules',

@@ -9,6 +9,7 @@ import {
   collectRules,
   isRulesRepo,
   readRulesConfig,
+  ruleOutputFiles,
   RULE_THEME_NAMES,
 } from './index.mjs';
 
@@ -100,17 +101,16 @@ export function checkPlaintextTokens(root, fail) {
   }
 }
 
-export function checkGithubTokenRule(root, fail) {
-  const agentsFile = path.join(root, 'AGENTS.md');
-  const agents = fs.existsSync(agentsFile) ? fs.readFileSync(agentsFile, 'utf8') : '';
-  // 子仓 AGENTS.md 是生成物，内容由规则索引决定；结论只校验在手写规则源上。
+export function checkGithubTokenRule(root, fail, file = path.join(root, 'AGENTS.md')) {
+  const agents = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  // 子仓 AGENTS.md / CLAUDE.md 是生成物，内容由规则索引决定；结论只校验在手写规则源上。
   const generated = agents.includes('生成物：由 `uilo-rules');
   if (
     !generated &&
     !agents.includes(`security find-generic-password -s ${GITHUB_TOKEN_SERVICE} -w`)
   ) {
     fail(
-      `AGENTS.md 缺少 GitHub token 获取结论：须现取 \`security find-generic-password -s ${GITHUB_TOKEN_SERVICE} -w\`，禁止回显/落文件`,
+      `${path.basename(file)} 缺少 GitHub token 获取结论：须现取 \`security find-generic-password -s ${GITHUB_TOKEN_SERVICE} -w\`，禁止回显/落文件`,
     );
   }
   const docFile = path.join(root, 'docs', 'agents', 'security', '凭据与密钥.md');
@@ -266,22 +266,30 @@ const checkTheme = (ctx, theme, files) => {
 };
 
 const checkAgentsFile = (ctx) => {
-  const { root, agents, rules, config, isRuleRoot, fail, warn } = ctx;
-  if (!fs.existsSync(agents)) {
-    fail('AGENTS.md 不存在');
-    return;
+  const { root, files, rules, config, isRuleRoot, fail, warn } = ctx;
+  const existing = [];
+  for (const file of files) {
+    const target = path.join(root, file);
+    if (!fs.existsSync(target)) {
+      fail(`${file} 不存在`);
+      continue;
+    }
+    existing.push(target);
+    checkLinks(root, target, file, fail);
+    checkLegacyRefs(target, file, fail);
   }
-  checkLinks(root, agents, 'AGENTS.md', fail);
-  checkLegacyRefs(agents, 'AGENTS.md', fail);
-  if (!config.error) {
+  if (!config.error && existing.length > 0) {
     try {
       checkAgentsSize(root, rules, config, warn);
     } catch (error) {
       fail(error.message);
     }
   }
-  if (isRuleRoot || readText(agents).includes(GITHUB_TOKEN_SERVICE)) {
-    checkGithubTokenRule(root, fail);
+  if (
+    existing.length > 0 &&
+    (isRuleRoot || existing.some((file) => readText(file).includes(GITHUB_TOKEN_SERVICE)))
+  ) {
+    checkGithubTokenRule(root, fail, existing[0]);
   }
 };
 
@@ -313,7 +321,6 @@ export function runRulesCheck(options = {}) {
   const fail = (msg) => failures.push(msg);
   const warn = (msg) => warnings.push(msg);
 
-  const agents = path.join(root, 'AGENTS.md');
   const rulesDir = path.join(root, 'docs', 'agents');
   const agentsDir = path.join(root, 'docs', 'agents');
   const isRulesSource = isRulesRepo(root);
@@ -323,7 +330,15 @@ export function runRulesCheck(options = {}) {
   const config = readRulesConfig(root);
   if (config.error) fail(config.error);
 
-  checkAgentsFile({ root, agents, rules, config, isRuleRoot, fail, warn });
+  checkAgentsFile({
+    root,
+    files: ruleOutputFiles(config),
+    rules,
+    config,
+    isRuleRoot,
+    fail,
+    warn,
+  });
   if (isRuleRoot) checkKitSubmodules(root, fail, warn);
   checkThemes({ root, themeRoot, agentsDir, isRulesSource, isRuleRoot, fail, warn });
   checkProjectRules(root, fail);

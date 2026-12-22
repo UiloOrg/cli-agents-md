@@ -5,10 +5,11 @@ import { discoverRuleRoots, runAgents } from './agents.mjs';
 import { checkI18n } from './i18n.mjs';
 import {
   collectRules,
+  collectSkills,
   composeAgents,
   readRulesConfig,
+  ruleOutputFiles,
   validateRules,
-  writeAgentsIndex,
 } from './index.mjs';
 import { runRulesCheck } from './rules-check.mjs';
 import { checkSubComponents } from './sub-components.mjs';
@@ -17,9 +18,8 @@ export const CHECK_FACETS = ['rules', 'agents', 'components', 'i18n', 'sub-compo
 
 const UI_CATEGORIES = ['basic', 'form', 'feedback', 'layout', 'navigation', 'overlay', 'data'];
 const FALLBACK_MESSAGES = {
-  'cli.rules.ruleIndexHint': 'Hint: {file} is not generated; run uilo-rules fix --only agents',
-  'cli.rules.ruleIndexOutdated':
-    '{file}: output differs from rule sources (run uilo-rules fix --only agents)',
+  'cli.rules.ruleIndexHint': 'Hint: {file} is not generated; run uilo-rules build',
+  'cli.rules.ruleIndexOutdated': '{file}: output differs from rule sources (run uilo-rules build)',
 };
 
 const fallbackTranslate = (key, params = {}) =>
@@ -127,22 +127,32 @@ const checkRootAgents = ({ root, options, translate }) => {
     diagnostics.push(createDiagnostic('agents/config', 'error', config.error));
     return diagnostics;
   }
-  const target = path.resolve(root, options.file || 'AGENTS.md');
-  const rel = path.relative(root, target).split(path.sep).join('/') || 'AGENTS.md';
-  const actual = exists(target) ? fs.readFileSync(target, 'utf8') : '';
-  if (actual === composeAgents(root, rules, config)) return diagnostics;
-  const key = actual ? 'cli.rules.ruleIndexOutdated' : 'cli.rules.ruleIndexHint';
-  diagnostics.push(
-    createDiagnostic(
-      actual ? 'agents/outdated' : 'agents/missing',
-      'error',
-      translate(key, { file: rel }),
-      {
-        path: rel,
-        fixable: true,
-      },
-    ),
-  );
+  const skillResult = collectSkills(root, config);
+  if (skillResult.errors.length > 0) {
+    diagnostics.push(
+      ...skillResult.errors.map((message) => createDiagnostic('agents/skills', 'error', message)),
+    );
+    return diagnostics;
+  }
+  const expected = composeAgents(root, rules, config);
+  for (const file of ruleOutputFiles(config)) {
+    const target = path.resolve(root, file);
+    const rel = path.relative(root, target).split(path.sep).join('/') || file;
+    const actual = exists(target) ? fs.readFileSync(target, 'utf8') : '';
+    if (actual === expected) continue;
+    const key = actual ? 'cli.rules.ruleIndexOutdated' : 'cli.rules.ruleIndexHint';
+    diagnostics.push(
+      createDiagnostic(
+        actual ? 'agents/outdated' : 'agents/missing',
+        'error',
+        translate(key, { file: rel }),
+        {
+          path: rel,
+          fixable: true,
+        },
+      ),
+    );
+  }
   return diagnostics;
 };
 
@@ -287,50 +297,18 @@ export const runCheck = ({
   };
 };
 
-const applyAgentsFixes = ({ root, options }) => {
-  const fixes = [];
-  const { rules } = collectRules(root, {
-    stateDir: options.state,
-    includeLocal: false,
-    useCache: false,
+export const runBuild = ({ root, options = {} }) => {
+  const result = runAgents({
+    root,
+    mode: 'write',
+    dryRun: Boolean(options.dryRun),
+    lenient: Boolean(options.lenient),
+    workspace: Boolean(options.workspace),
+    validate: false,
   });
-  const config = readRulesConfig(root);
-  if (!config.error) {
-    const target = path.resolve(root, options.file || 'AGENTS.md');
-    const rel = path.relative(root, target).split(path.sep).join('/') || 'AGENTS.md';
-    const actual = exists(target) ? fs.readFileSync(target, 'utf8') : '';
-    if (actual !== composeAgents(root, rules, config)) {
-      fixes.push({
-        code: actual ? 'agents/updated' : 'agents/generated',
-        path: rel,
-        action: actual ? 'update' : 'write',
-      });
-      if (!options.dryRun) writeAgentsIndex(root, rules, config, options.file);
-    }
-  }
-  if (options.workspace && discoverRuleRoots(root).length > 0) {
-    const result = runAgents({
-      root,
-      mode: 'write',
-      dryRun: Boolean(options.dryRun),
-      lenient: true,
-      skipRoot: true,
-    });
-    fixes.push(...result.fixes);
-  }
-  return fixes;
-};
-
-export const runFix = ({
-  root,
-  facets,
-  only,
-  skip,
-  options = {},
-  translate = fallbackTranslate,
-}) => {
-  const selected = facets ?? resolveFacets({ root, only, skip });
-  const fixes = selected.includes('agents') ? applyAgentsFixes({ root, options }) : [];
-  const result = runCheck({ root, facets: selected, options, translate });
-  return { ...result, fixes };
+  const diagnostics = [
+    ...result.warnings.map((message) => createDiagnostic('agents/build', 'warning', message)),
+    ...result.failures.map((message) => createDiagnostic('agents/build', 'error', message)),
+  ];
+  return { facets: [], diagnostics, stats: {}, fixes: result.fixes };
 };

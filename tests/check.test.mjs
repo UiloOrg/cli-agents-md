@@ -25,11 +25,11 @@ const writeRule = async (root) => {
   );
 };
 
-test('缺少 AGENTS.md 时失败', async (t) => {
+test('缺少 AGENTS.md 时 check 失败', async (t) => {
   const root = await tempRoot();
   t.after(() => rm(root, { recursive: true, force: true }));
 
-  const result = run(root);
+  const result = run(root, ['check']);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /AGENTS\.md 不存在/);
 });
@@ -40,13 +40,13 @@ test('引用与规则目录齐全时通过', async (t) => {
   await mkdir(join(root, 'docs', 'agents', 'core'), { recursive: true });
   await writeFile(join(root, 'docs', 'agents', 'AGENTS.md'), '# 规则\n');
   await writeRule(root);
-  const fixed = run(root, ['fix', '--only', 'agents']);
-  assert.equal(fixed.status, 0, fixed.stderr);
+  const built = run(root, ['build']);
+  assert.equal(built.status, 0, built.stderr);
 
-  const result = run(root);
+  const result = run(root, ['check']);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Rules check passed/);
-  const zh = run(root, ['--lang', 'zh-CN']);
+  const zh = run(root, ['check', '--lang', 'zh-CN']);
   assert.equal(zh.status, 0, zh.stderr);
   assert.match(zh.stdout, /规则校验：通过/);
 });
