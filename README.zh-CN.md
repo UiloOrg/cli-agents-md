@@ -27,7 +27,7 @@ pnpm add @uilo/cli-rules
 
 `uilo-rules` 在入口中保留三类信息：必须常驻的短约束、操作前必须读取的门禁，以及带 `description` 的按需索引。规则没有被删除，只是从“每次全部加载”变成“需要时能够找到并读取”。
 
-入口正文预算默认 16384 字节，可通过 `rules.limit` 调整。预算只计算生成说明、必读门禁与 inline 正文，不包含按需索引。
+入口正文预算默认 16384 字节，可通过 `rules.limit` 调整。预算只计算生成说明、必读门禁与 inline 正文，不包含按需索引；按需索引仍会随入口文档进入上下文，需要控制条目数量与 `description` 长度。
 
 ## 何时使用
 
@@ -143,7 +143,7 @@ description: 在任何操作前读取的规则体系说明。
 | `limit`   | 规则入口正文预算（UTF-8 字节，正整数）；省略默认 `16384`；只统计生成说明、必读门禁与 inline 正文                                    |
 | `error`   | 读取结果中的加载/配置错误；成功为 `null`                                                                                            |
 
-规则文档正文预算默认 16384 字节，可通过 `rules.limit` 调整；`build` 预检与 `check --only rules` 超限时按 inline 源提示体积明细并失败，按需索引不计入。
+规则文档正文预算默认 16384 字节，可通过 `rules.limit` 调整；`build` 预检与 `check --only rules` 超限时按 inline 源提示体积明细并失败。按需索引不计入预算，但仍随入口文档进入上下文并占用上下文。
 
 ```ts
 rules: defineRulesConfig({
@@ -448,7 +448,7 @@ pnpm exec uilo-rules build --workspace
 
 **inline 与索引冲突**：同一 source 内 inline 命中后不进索引；跨 source 重复命中或与 `always` 冲突会报错，合并或移除其中一个源。
 
-**正文超过 `rules.limit`**：生成说明、`always` 门禁与所有 inline 正文计入预算，默认 16384 字节，可在 `rules` 配置中调整 `limit`（UTF-8 字节）；超限时先精简 inline 源或改为索引源（`inline` 省略或 `false`），只在必读门禁保留入口文件，确有需要再调高 `rules.limit`。按需索引不计入。
+**正文超过 `rules.limit`**：生成说明、`always` 门禁与所有 inline 正文计入预算，默认 16384 字节，可在 `rules` 配置中调整 `limit`（UTF-8 字节）；超限时先精简 inline 源或改为索引源（`inline` 省略或 `false`），只在必读门禁保留入口文件，确有需要再调高 `rules.limit`。按需索引不计入预算，但仍随入口文档进入上下文。
 
 **Claude Code 没读 `AGENTS.md`**：Claude Code 在同目录存在 `CLAUDE.md` 时优先读 `CLAUDE.md`；把 `outputs` 配成 `['AGENTS.md', 'CLAUDE.md']`，并确认生成物未被忽略到读取范围之外。
 
@@ -770,13 +770,13 @@ frontmatter 解析结果。
 
 `uilo.config.*` 的 `rules` 段读取结果。
 
-| 字段      | 类型                     | 默认值 | 说明                                             |
-| --------- | ------------------------ | ------ | ------------------------------------------------ |
-| `always`  | `string[]`               | `—`    | 必读规则选择器（文档 ID 或仓库内路径）。         |
-| `outputs` | `RuleDocumentTarget[]`   | `—`    | 构建输出的规则文档；省略时默认 `['AGENTS.md']`。 |
-| `sources` | `NormalizedRuleSource[]` | `—`    | 规范化后的文档源；省略配置时使用内置默认源。     |
-| `limit`   | `number`                 | `—`    | 规则文档正文预算（UTF-8 字节），默认 16384。     |
-| `error`   | `string \| null`         | `—`    | 配置加载或校验错误；成功为 null。                |
+| 字段      | 类型                     | 默认值 | 说明                                                                           |
+| --------- | ------------------------ | ------ | ------------------------------------------------------------------------------ |
+| `always`  | `string[]`               | `—`    | 必读规则选择器（文档 ID 或仓库内路径）。                                       |
+| `outputs` | `RuleDocumentTarget[]`   | `—`    | 构建输出的规则文档；省略时默认 `['AGENTS.md']`。                               |
+| `sources` | `NormalizedRuleSource[]` | `—`    | 规范化后的文档源；省略配置时使用内置默认源。                                   |
+| `limit`   | `number`                 | `—`    | 规则文档正文预算（UTF-8 字节），默认 16384；按需索引不计入但仍随入口占上下文。 |
+| `error`   | `string \| null`         | `—`    | 配置加载或校验错误；成功为 null。                                              |
 
 #### `InlineSourceFile`
 

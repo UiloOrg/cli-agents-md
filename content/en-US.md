@@ -10,7 +10,7 @@ Moving those files into `docs/` shortens the entry but creates another gap: the 
 
 `uilo-rules` keeps three kinds of information in the entry: always-on constraints, a must-read gate, and an on-demand index with descriptions. Nothing is deleted; content moves from “loaded every time” to “findable and read when relevant.”
 
-The entry body budget defaults to 16384 bytes and can be changed with `rules.limit`. It covers the build note, the required-reading gate, and inline bodies; the on-demand index is excluded.
+The entry body budget defaults to 16384 bytes and can be changed with `rules.limit`. It covers the build note, the required-reading gate, and inline bodies; the on-demand index is excluded, but it still enters context with the entry document, so entry count and `description` length still need to stay in check.
 
 ## When to use
 
@@ -126,7 +126,7 @@ The `rules` section is read from the first existing file in the repository root 
 | `limit`   | Rule entry body budget in UTF-8 bytes (positive integer); defaults to `16384`; counts the build note, required-reading gate and inline bodies only                                                                                      |
 | `error`   | Config load/validation error in the read result; null on success                                                                                                                                                                        |
 
-The rule document body budget defaults to 16384 bytes and can be changed with `rules.limit`; `build` preflight and `check --only rules` fail when exceeded and report per-inline-source byte sizes. The on-demand index does not count.
+The rule document body budget defaults to 16384 bytes and can be changed with `rules.limit`; `build` preflight and `check --only rules` fail when exceeded and report per-inline-source byte sizes. The on-demand index does not count toward the budget, but it still enters context with the entry document.
 
 ```ts
 rules: defineRulesConfig({
@@ -431,7 +431,7 @@ pnpm exec uilo-rules build --workspace
 
 **inline and index conflicts**: within one source, inline matches exit the index automatically; cross-source duplicates or conflicts with `always` fail; merge or drop one source.
 
-**Body exceeds `rules.limit`**: the build note, `always` gate and all inline bodies count toward the budget, which defaults to 16384 bytes and can be changed with `rules.limit` (UTF-8 bytes). First trim inline sources or move them to indexed sources (omit `inline` or set `false`), keeping only entry points in the gate; raise `rules.limit` when the project genuinely needs more. The on-demand index does not count.
+**Body exceeds `rules.limit`**: the build note, `always` gate and all inline bodies count toward the budget, which defaults to 16384 bytes and can be changed with `rules.limit` (UTF-8 bytes). First trim inline sources or move them to indexed sources (omit `inline` or set `false`), keeping only entry points in the gate; raise `rules.limit` when the project genuinely needs more. The on-demand index does not count toward the budget, but it still enters context with the entry document.
 
 **Claude Code does not read `AGENTS.md`**: Claude Code prefers `CLAUDE.md` when both files exist in the same directory; set `outputs` to `['AGENTS.md', 'CLAUDE.md']` and ensure generated files are where the agent reads.
 

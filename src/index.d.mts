@@ -82,7 +82,7 @@ export interface RulesConfigResult {
   outputs: RuleDocumentTarget[];
   /** 规范化后的文档源；省略配置时使用内置默认源。 @en Normalized document sources; built-in defaults when omitted. */
   sources: NormalizedRuleSource[];
-  /** 规则文档正文预算（UTF-8 字节），默认 16384。 @en Rule document body budget in UTF-8 bytes; defaults to 16384. */
+  /** 规则文档正文预算（UTF-8 字节），默认 16384；按需索引不计入但仍随入口占上下文。 @en Rule document body budget in UTF-8 bytes; defaults to 16384; the on-demand index is excluded but still consumes context with the entry. */
   limit: number;
   /** 配置加载或校验错误；成功为 null。 @en Config load or validation error; null on success. */
   error: string | null;
