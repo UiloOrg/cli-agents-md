@@ -1,13 +1,9 @@
-#!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 
-import { createRulesCli } from './cli-i18n.mjs';
 import {
   buildRuleDocuments,
-  collectRules,
-  collectSkills,
+  collectRuleSources,
   composeAgents,
   readRulesConfig,
   ruleOutputFiles,
@@ -153,23 +149,23 @@ const loadRepoSettings = ({ repo, rel, ctx }) => {
     checkStandaloneMounts(repo, rel, fail);
     checkProjectDiffOnly(repo, rel, fail);
   }
-  const { rules } = collectRules(repo, { useCache: false });
-  if (rules.length === 0) {
-    fail(`${rel} 未解析到规则（检查 docs/agents 挂载）`);
-    return null;
-  }
-  if (ctx.validate && !fs.existsSync(path.join(repo, 'AGENTS.project.md'))) {
-    warn(`${rel} 缺少 AGENTS.project.md（可选），仅生成规则索引`);
-  }
   const config = readRulesConfig(repo);
   if (config.error) {
     fail(`${rel}: ${config.error}`);
     return null;
   }
-  const skills = collectSkills(repo, config);
-  if (skills.errors.length > 0) {
-    for (const message of skills.errors) fail(`${rel}: ${message}`);
+  const scan = collectRuleSources(repo, config, { useCache: false });
+  if (scan.errors.length > 0) {
+    for (const message of scan.errors) fail(`${rel}: ${message}`);
     return null;
+  }
+  const { entries: rules } = scan;
+  if (rules.length === 0) {
+    fail(`${rel} 未解析到规则（检查 docs/agents 挂载）`);
+    return null;
+  }
+  if (ctx.validate && !fs.existsSync(path.join(repo, 'AGENTS.project.md'))) {
+    warn(`${rel} 缺少 AGENTS.project.md（可选），仅生成按需索引`);
   }
   return { rules, config };
 };
@@ -187,7 +183,6 @@ export function runAgents({
   mode = 'write',
   dryRun = false,
   strict = false,
-  lenient = false,
   skipRoot = false,
   workspace = true,
   validate = true,
@@ -201,11 +196,10 @@ export function runAgents({
   const repos = [...(skipRoot ? [] : ['.']), ...(workspace ? discoverRuleRoots(root) : [])];
 
   for (const rel of repos) {
-    const failForRepo = rel === '.' || !lenient ? fail : warn;
     syncRepo(path.resolve(root, rel), rel, {
       options: { mode, dryRun },
       validate,
-      fail: failForRepo,
+      fail,
       warn,
       actions,
       fixes,
@@ -217,36 +211,4 @@ export function runAgents({
     warnings.length = 0;
   }
   return { failures, warnings, actions, fixes };
-}
-
-const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
-
-if (isMain) {
-  const { i18n } = createRulesCli(process.argv.slice(2));
-  const t = (key, params) => i18n.format(key, params);
-  const args = new Set(process.argv.slice(2));
-  const mode = args.has('--check') ? 'check' : 'write';
-  const dryRun = args.has('--dry-run');
-  const strict = args.has('--strict');
-  const lenient = args.has('--lenient');
-  const result = runAgents({ root: process.cwd(), mode, dryRun, strict, lenient });
-
-  for (const action of result.actions) {
-    console.log(dryRun ? t('cli.rules.dryRun', { action }) : action);
-  }
-  for (const warning of result.warnings) console.log(t('cli.rules.warn', { message: warning }));
-  for (const failure of result.failures) console.error(t('cli.rules.fail', { message: failure }));
-
-  const title =
-    mode === 'check' ? t('cli.rules.agentsDirectCheck') : t('cli.rules.agentsDirectWrite');
-  console.log(
-    `\n${t('cli.rules.summaryWithActions', {
-      title,
-      status: result.failures.length === 0 ? t('cli.rules.passed') : t('cli.rules.failed'),
-      failures: result.failures.length,
-      warnings: result.warnings.length,
-      actions: result.actions.length,
-    })}`,
-  );
-  if (result.failures.length > 0) process.exit(1);
 }

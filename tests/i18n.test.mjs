@@ -221,13 +221,13 @@ test('语言列表为空时报错', async () => {
 
 const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'cli.mjs');
 
-test('组件目录可直接运行 check-i18n', async () => {
+test('组件目录可直接运行 check --only i18n --root', async () => {
   await withTemp(async (root) => {
     await writeComponent(root, { zh: META, en: META_EN });
-    const result = spawnSync(process.execPath, [cli, 'check-i18n', '--component', root], {
+    const result = spawnSync(process.execPath, [cli, 'check', '--only', 'i18n', '--root', root], {
       encoding: 'utf8',
     });
-    assert.equal(result.status, 0);
+    assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /I18n check passed/);
   });
 });
@@ -238,7 +238,6 @@ test('组件根目录执行 uilo-rules check 自动检查国际化', async () =>
     delete en['examples.BasicDemo'];
     await writeComponent(root, { zh: META, en });
     await write(join(root, 'AGENTS.md'), '# 规则\n');
-    await write(join(root, 'docs/agents/AGENTS.md'), '# 规则\n');
     await mkdir(join(root, 'tests'), { recursive: true });
 
     const result = spawnSync(process.execPath, [cli, 'check'], { cwd: root, encoding: 'utf8' });

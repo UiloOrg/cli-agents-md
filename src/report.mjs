@@ -31,7 +31,7 @@ export const createReportDocument = ({ command, result, fixes = [], dryRun = fal
   if (dryRun) document.dryRun = true;
   document.summary = summary;
   document.diagnostics = diagnostics;
-  if (command === 'build' || command === 'fix') document.fixes = fixes.map(cleanFix);
+  if (command === 'build') document.fixes = fixes.map(cleanFix);
   return document;
 };
 
@@ -63,19 +63,8 @@ const buildSummaryText = ({ document, i18n }) => {
   if (document.dryRun && document.summary.errors === 0) {
     return i18n.format('cli.rules.buildPending', { fixes: document.summary.fixes });
   }
-  return i18n.format('cli.rules.summaryWithFixes', {
+  return i18n.format('cli.rules.buildSummary', {
     title: i18n.format('cli.rules.buildTitle'),
-    status: i18n.format('cli.rules.failed'),
-    failures: document.summary.errors,
-    warnings: document.summary.warnings,
-    fixes: document.summary.fixes,
-  });
-};
-
-const fixSummaryText = ({ document, i18n }) => {
-  if (document.ok) return i18n.format('cli.rules.fixPassed');
-  return i18n.format('cli.rules.summaryWithFixes', {
-    title: i18n.format('cli.rules.fixTitle'),
     status: i18n.format('cli.rules.failed'),
     failures: document.summary.errors,
     warnings: document.summary.warnings,
@@ -85,8 +74,7 @@ const fixSummaryText = ({ document, i18n }) => {
 
 const writeFixActions = ({ document, fixes, i18n, stderr }) => {
   for (const fix of fixes) {
-    const base = document.command === 'build' ? 'cli.rules.build' : 'cli.rules.fix';
-    const key = `${base}${fix.action === 'update' ? 'Update' : 'Write'}`;
+    const key = `cli.rules.build${fix.action === 'update' ? 'Update' : 'Write'}`;
     const action = i18n.format(key, { file: fix.path });
     const line = document.dryRun ? i18n.format('cli.rules.dryRun', { action }) : action;
     stderr.write(`${line}\n`);
@@ -105,7 +93,6 @@ export const writeHumanReport = ({
   for (const diagnostic of document.diagnostics) stderr.write(`- ${diagnostic.message}\n`);
   let summary;
   if (document.command === 'build') summary = buildSummaryText({ document, i18n });
-  else if (document.command === 'fix') summary = fixSummaryText({ document, i18n });
   else summary = checkSummaryText({ document, result, i18n });
   const target = document.ok ? stdout : stderr;
   target.write(`${summary}\n`);

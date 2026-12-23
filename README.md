@@ -2,12 +2,12 @@
 
 English | [简体中文](https://github.com/UiloOrg/cli-rules/blob/main/README.zh-CN.md)
 
-Builds AGENTS.md / CLAUDE.md rule documents from config (grouped rule indexes, optional skills glob-groups Skill indexes and local absolute base directories) and provides rule and component structure checks.
+Builds AGENTS.md / CLAUDE.md rule documents from configured generic document sources (inline bodies, required-reading gate, grouped on-demand index and absolute base directories) and provides rule and component structure checks.
 
-**When to use**：Use to build rule documents, index an existing skills directory, sync sub-repository indexes, or check conventions before commits or in CI.
+**When to use**：Use to build rule documents, index existing Skill or document directories, sync sub-repository indexes, or check conventions before commits or in CI.
 
 - Category: CLI
-- Since: 0.3.0
+- Since: 0.4.0
 - Repository: [UiloOrg/cli-rules](https://github.com/UiloOrg/cli-rules)
 - Documentation: [uiloorg.github.io/cli/cli/cli-rules](https://uiloorg.github.io/cli/cli/cli-rules)
 
@@ -16,6 +16,420 @@ Builds AGENTS.md / CLAUDE.md rule documents from config (grouped rule indexes, o
 ```bash
 pnpm add @uilo/cli-rules
 ```
+
+The default command is `build`: `uilo-rules` without a subcommand equals `uilo-rules build`. `check` runs validation only when invoked explicitly and never modifies generated files.
+
+## When to use
+
+- Expose repository Markdown (rules, Skills, notes) to coding agents on demand, and build / check `AGENTS.md` and `CLAUDE.md`.
+- Sync nested rule repositories in a monorepo and validate rule documents and component structure before commits or in CI.
+- **Not for** distributing rules into tool-native directories (`.cursor/rules`, `.claude/skills`, etc.), managing MCP/commands/hooks, or import/convert; rulesync, Ruler and similar tools handle that distribution. This tool complements them: collect documents into one source and generate standard entry documents first, then hand off to a distributor or use them directly.
+
+## Core advantages
+
+- **One field for every document source**: `rules.sources` does not distinguish rules, Skills or other Markdown; `name` groups, `desc?` guides agent usage, `glob` / `exclude?` define scope, and `inline?` chooses inline or indexed.
+- **Zero config works out of the box**: omitting `sources` uses built-in defaults (project note, public rules, project rules, local note, local rules); defaults may be absent without failing, and local files appear automatically when present.
+- **On-demand reading saves context**: document IDs use wildcard segments of `glob`; each group declares its absolute base directory once and entries keep only `id — description`; the index does not count toward the 16KB body limit.
+- **Portable config with absolute outputs**: config and rule sources prefer repository-relative paths; gitignored `AGENTS.md` / `CLAUDE.md` contain absolute paths without writing machine paths back into sources or config.
+- **Three read levels**: `always` builds the top required-reading gate; `inline` (`true` or selector array) emits bodies; the rest enter the on-demand index.
+- **Preflight validation and reproducibility**: config, scan, frontmatter, duplicates/conflicts, base directories, escapes, unmatched sources and the 16KB limit fail during `build` preflight and `check`; writes are atomic and idempotent, and `check` is read-only.
+
+## Read levels and context behavior
+
+The three levels differ not only in generation but also in when documents enter agent context and how long they survive:
+
+| Level                       | Generated location                                         | How it enters context                                                                 | Compression and retention                                                             | Best for                                                                   |
+| --------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Inline (`inline`)           | Written directly into `AGENTS.md` / `CLAUDE.md` body       | Enters the system prompt / high-priority context with the entry rule document         | **Highest priority**; most agents do not drop it during normal context compression    | Short always-on rules, project notes and critical red lines                |
+| Required reading (`always`) | Top required-reading gate + absolute file paths            | The agent reads files with ordinary file tools, so the content enters as tool results | Subject to context compression and may be summarized or trimmed in long sessions      | Rule systems and workflows required before actions but not always resident |
+| On demand (index)           | Grouped index `id — description` + absolute base directory | Read only after the agent judges relevance from `description`                         | Not read when unmatched; matched content enters as tool results and may be compressed | Large component, domain and reference document sets                        |
+
+Use `inline` for the most critical constraints that must stay active; use `always` for rules the agent should read proactively but need not keep resident; keep large or task-filtered documents indexed and read on demand. The 16KB body limit covers inline bodies, the required-reading gate and the build note; it excludes the on-demand index.
+
+## Design rationale
+
+- **One model first**: every document shares the same `sources` scan, frontmatter, ID, index and validation pipeline; no separate branches for rules, Skills and notes.
+- **Defaults work out of the box; explicit config is complete**: omitting `sources` uses defaults; explicit `sources` takes full control with no implicit merge; customize defaults through `composeConfig(defaultRules, ...)` plus `ops` / `customize`.
+- **Predictable context budget**: IDs keep only wildcard path segments and each group writes its base directory once; required-reading and inline bodies stay under the 16KB limit while large documents remain indexed.
+- **Stable standard outputs**: only `AGENTS.md` / `CLAUDE.md` are generated instead of tracking private tool formats; compose with rulesync / Ruler when native distribution is needed.
+- **Fail early and stay idempotent**: config and scan problems fail before writing; `build` writes atomically with no changes on repeat runs, and `check` changes nothing.
+
+## Quick start
+
+```bash
+pnpm add -D @uilo/cli-rules @uilo/config
+
+# Build rule documents from config (default command; build may be omitted)
+pnpm exec uilo-rules
+
+# Build nested rule repositories in a monorepo
+pnpm exec uilo-rules build --workspace
+
+# Explicit read-only check (CI gate)
+pnpm exec uilo-rules check
+```
+
+## Minimal project
+
+Default document sources use this layout:
+
+```text
+project/
+├── package.json
+├── uilo.config.ts
+├── AGENTS.project.md            # default inline source: emitted verbatim
+├── AGENTS.local.md              # optional default inline source (local only)
+├── AGENTS.md                    # generated by uilo-rules build (default output)
+├── CLAUDE.md                    # optional: generated when outputs includes it
+├── docs/agents/
+│   └── core/规则体系.md
+├── docs/agents.project/         # optional: project-specific rules
+└── docs/agents.local/           # optional: machine-local rules
+```
+
+```ts
+// uilo.config.ts
+import { defineUiloConfig } from '@uilo/config/docs';
+import { defineRulesConfig } from '@uilo/config/rules';
+
+export default defineUiloConfig({
+  rules: defineRulesConfig({
+    always: ['core/规则体系'],
+    outputs: ['AGENTS.md', 'CLAUDE.md'],
+  }),
+});
+```
+
+```md
+---
+name: core-rules
+description: 在任何操作前读取的规则体系说明。
+---
+
+# 规则体系
+
+正文内容。
+```
+
+Put project-specific diffs in `AGENTS.project.md`; `AGENTS.local.md` and `docs/agents.local/` hold machine-local content that is not committed. Do not hand-edit generated rule documents.
+
+## Rules configuration
+
+The `rules` section is read from the first existing file in the repository root by `uilo.config.ts` > `uilo.config.mjs` > `uilo.config.js` > `uilo.config.json` order, without searching parent directories; missing all files means empty config:
+
+| Field     | Description                                                                                                                                                                                                                             |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `always`  | Required-reading selectors: document ID, repository-relative path or repository-contained absolute path; rendered as the gate with absolute paths and excluded from the index; duplicate IDs match all; unmatched selectors are skipped |
+| `outputs` | Rule documents to build, only `AGENTS.md` / `CLAUDE.md`; defaults to `['AGENTS.md']`; invalid, empty or duplicate values fail validation                                                                                                |
+| `sources` | Document sources: `{ name, desc?, glob, exclude?, inline? }[]`; built-in defaults are used when omitted                                                                                                                                 |
+| `error`   | Config load/validation error in the read result; null on success                                                                                                                                                                        |
+
+The rule document body (build note + required-reading gate + all inline source bodies) is limited to 16384 bytes; `check --only rules` reports inline source byte sizes when exceeded; the on-demand index does not count.
+
+### Document sources `rules.sources`
+
+`sources` does not distinguish rules, Skills or other documents; every source is a generic glob-based document source:
+
+```ts
+import { defineRulesConfig } from '@uilo/config/rules';
+
+rules: defineRulesConfig({
+  always: ['core/规则体系', 'docs/agents/core/代码规范.md'],
+  outputs: ['AGENTS.md', 'CLAUDE.md'],
+  sources: [
+    { name: '项目说明', glob: 'AGENTS.project.md', inline: true },
+    {
+      name: '公共规则',
+      desc: '按 description 判断是否与当前任务相关后读取基准目录下对应 `.md` 全文。',
+      glob: 'docs/agents/**/*.md',
+      exclude: ['**/README.md', '**/AGENTS.md'],
+    },
+    {
+      name: '项目规则',
+      glob: 'docs/agents.project/**/*.md',
+      exclude: ['**/README.md', '**/AGENTS.md'],
+    },
+    {
+      name: '项目 Skill',
+      desc: '按 description 判断任务相关后读取基准目录下 `<id>/SKILL.md` 及其目录内资源；未命中不必读取。',
+      glob: 'skills/*/SKILL.md',
+      exclude: ['skills/archive/**'],
+    },
+  ],
+});
+```
+
+- `name` is required and globally unique; it is the index group heading.
+- `desc` is optional: when omitted the group inherits the shared default guidance (judge relevance by description, then read the matching file under the base directory); set it only when usage differs (for example Skills).
+- `glob` is required (non-empty string or string array); `exclude` is optional (string or string array); `*`, `**`, `?` and `{a,b}` are supported.
+- `glob` / `exclude` accept repository-relative or repository-contained absolute patterns; `~`, `..` and escaping the repository root are rejected; absolute patterns escaping the root fail.
+- Sources that produce indexed documents (`inline !== true`) must contain a wildcard, and multiple globs in one source must share one absolute base directory (the static prefix before the first wildcard); otherwise validation fails.
+- `inline` supports three forms: `false` / omitted (all indexed), `true` (all matched files inlined), and `string[]` (selector list that inlines only a subset of the group). Selectors accept document IDs (ID within the group base directory), repository-relative or repository-contained absolute `.md` paths, and repository-relative or absolute globs; empty arrays and selectors matching nothing fail validation.
+- Inlined documents emit bodies directly and stay out of the index; frontmatter is validated and stripped into a blockquote note, while files without frontmatter (such as `AGENTS.project.md`) are emitted verbatim; multiple files are ordered by entry ID / path.
+- A document ID is the wildcard-matched path portion of the `glob`, joined with `/` in order and stripped of `.md`; any number of wildcard segments works; fixed literal segments are excluded from the ID.
+- A document has exactly one owner: inline matches within one source exit the index automatically; the same document matched by multiple inline sources, multiple indexed sources, or `always` is an error.
+- An explicitly configured source that matches no `.md` file is an error; built-in default sources are optional and may be empty.
+
+### Built-in default sources
+
+When `sources` is omitted, built-in default sources are used:
+
+| Order | `name`   | `glob`                        | Notes                              |
+| ----- | -------- | ----------------------------- | ---------------------------------- |
+| 1     | 项目说明 | `AGENTS.project.md`           | `inline: true`, emitted verbatim   |
+| 2     | 公共规则 | `docs/agents/**/*.md`         | excludes `README.md` / `AGENTS.md` |
+| 3     | 项目规则 | `docs/agents.project/**/*.md` | excludes `README.md` / `AGENTS.md` |
+| 4     | 本地说明 | `AGENTS.local.md`             | `inline: true`, emitted verbatim   |
+| 5     | 本地规则 | `docs/agents.local/**/*.md`   | excludes `README.md` / `AGENTS.md` |
+
+The rules source repository (`package.json` name `agent-rules`) defaults to `**/*.md` excluding `README.md` / `AGENTS.md`. Built-in sources are optional and absent files do not fail.
+
+### Customizing defaults
+
+Default sources are exported from `@uilo/config/rules` as `defaultRules` (regular projects) and `defaultRulesRepo` (rule source repository). Use them as the `composeConfig` baseline instead of copying the list manually:
+
+```ts
+import { composeConfig, ops, append, map, removeBy } from '@uilo/config';
+import { defineUiloConfig } from '@uilo/config/docs';
+import { defaultRules, defineRulesConfig } from '@uilo/config/rules';
+
+export default defineUiloConfig({
+  rules: composeConfig(
+    defaultRules,
+    defineRulesConfig({
+      always: ['core/规则体系'],
+      sources: ops(
+        removeBy('name', '本地规则'),
+        map((source) =>
+          source.name === '公共规则'
+            ? {
+                ...source,
+                desc: '按 description 判断任务相关后读取基准目录下 `.md` 全文。',
+                exclude: [...(source.exclude ?? []), 'docs/agents/draft/**'],
+              }
+            : source,
+        ),
+        append({
+          name: '项目 Skill',
+          desc: '按 description 判断任务相关后读取基准目录下 `<id>/SKILL.md` 及资源。',
+          glob: 'skills/*/SKILL.md',
+          exclude: ['skills/archive/**'],
+        }),
+      ),
+    }),
+  ),
+});
+```
+
+Common edits:
+
+- **Change one default source**: use `ops(map((source) => source.name === '公共规则' ? { ...source, ... } : source))`; no need to copy the whole list.
+- **Append / remove / reorder**: use `ops(append(...))`, `ops(removeBy('name', '本地规则'))`, `ops(prepend(...))` or `customize((sources) => ...)`; array order controls inline body order and index group order.
+- **Inline a subset of a group**: set `inline: ['security/安全基线', 'docs/agents/core/函数拆分规范.md', 'docs/agents/testing/*.md']` on the target source in `map`; unselected documents remain indexed.
+- **Inline a whole group**: set the target source `inline: true` (or append `{ name: '常驻规则', glob: 'docs/agents/security/*.md', inline: true }`).
+- **Change required-reading or outputs**: override `always` (ID, repository-relative path or repository-contained absolute path) and `outputs` (`AGENTS.md` / `CLAUDE.md`); `defaultRules` has `always: []` and `outputs: ['AGENTS.md']`.
+- Default sources in `defaultRules` carry `optional: true` (missing files do not fail) and keep it after `composeConfig`; newly appended sources are required and fail when unmatched. Writing `sources` without basing on `defaultRules` fully replaces the defaults.
+
+### Generated document structure
+
+Build note → required-reading gate → inline bodies in `sources` order (entries ordered by ID / path within a group) → `## 按需索引` grouped in `sources` order.
+
+Gate and index fragments in generated documents:
+
+```md
+> 生成物：由 `uilo-rules build` 按 `uilo.config.*` 的 `rules` 配置生成，勿手改；修改规则文档或配置后重新运行 `uilo-rules build` 重建。
+
+# 必读门禁（强制，先于一切操作）
+
+开始任何工作前必须按顺序执行，违反视为任务未完成：
+
+1. 先输出必读清单（`core/规则体系`），再开始任何操作。
+2. 用读取工具逐个读取下列文件全文（不是摘要、不是目录、不是“系统提示里已有”）：
+   - `/abs/project/docs/agents/core/规则体系.md` — 启动必读全文。
+3. 上下文压缩、会话恢复或发现遗漏时，必须重新读取。
+
+## 按需索引
+
+> 按各条目 description 判断是否与当前任务相关；命中后读取基准目录下对应文件全文，未命中不必通读。
+
+### 公共规则
+
+> 基准目录：`/abs/project/docs/agents`
+
+- `core/代码规范` — 写代码与提交前检查时读取
+- `core/规则体系` — 在新会话开始、规则冲突或修改规则时使用
+
+### 项目规则
+
+> 基准目录：`/abs/project/docs/agents.project`
+
+- `项目规则` — 项目特定规则
+
+### 项目 Skill
+
+按 description 判断任务相关后读取基准目录下 `<id>/SKILL.md` 及其目录内资源；未命中不必读取。
+
+> 基准目录：`/abs/project/skills`
+
+- `uilo-kit` — 使用 @uilo/kit 开发组件与页面时加载
+```
+
+- Each index group declares its absolute base directory once; entries contain only document ID + description, never repeated absolute or entry paths.
+- Documents selected by `always` appear only in the top gate (with absolute paths) and are excluded from the index; documents selected by inline (whole group or selector array) are inlined and do not enter the index.
+- Config and rule sources keep repository-relative paths only; absolute paths appear only in the local gitignored outputs.
+
+## Commands and common options
+
+```bash
+uilo-rules                 # default: equivalent to build
+uilo-rules build [options] # build rule documents from config; supports --dry-run / --workspace
+uilo-rules check [options] # read-only: run all applicable checks
+```
+
+### Build command (`build`)
+
+- Writes every configured `rules.outputs` rule document (default `AGENTS.md`); content consists of the build note, required-reading gate (`always`), inline source bodies and the source-grouped index.
+- Each index group declares one absolute base directory and entries only carry document IDs; the gate prints absolute file paths.
+- Atomic writes, idempotent; `--dry-run` prints the plan without writing and exits `1` when files would change.
+- `--workspace` also builds nested rule repositories in the workspace; each nested repository uses its own `uilo.config.*` `outputs`, `always` and `sources`, resolving its own root to absolute paths.
+- Build preflights config, `sources` scanning, frontmatter, duplicate names / IDs / documents and `always` resolution; preflight failure writes nothing. It does not run component or i18n checks; run `uilo-rules check` explicitly.
+
+### Check command (`check`) and facets
+
+`check` selects facets with `--only <list>` / `--skip <list>`; otherwise it enables applicable facets for the target. `check` is always read-only.
+
+| Facet            | Checks                                                                                                                                                                                                 | Notes     |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- |
+| `rules`          | frontmatter, config, duplicate name / ID / document path, `always` resolution, rule document size; links, theme dirs, submodule mounts, plaintext tokens, project header; `sources` config/scan errors | read-only |
+| `agents`         | consistency of all configured rule documents (`AGENTS.md` / `CLAUDE.md`) with rule sources; with `--workspace` also nested repositories and rule repo structure checks                                 | read-only |
+| `components`     | component `AGENTS.md`, `tests/`, `.en-US.vue` for zh-CN demos                                                                                                                                          | read-only |
+| `i18n`           | component i18n locale files and demo text                                                                                                                                                              | read-only |
+| `sub-components` | composite `subComponents` spec, implementation, tests and docs                                                                                                                                         | read-only |
+
+### Global and command options
+
+- Global options: `--root <dir>` target repository or component directory (default cwd); `--lang <locale>` human output language (default `en-US`); `--json` single JSON document on stdout; `--no-color` disable ANSI colors; `-h, --help`; `-V, --version`. Global options may appear before or after the command.
+- `build`: `--dry-run` show writes/updates only; `--workspace` include nested rule repositories.
+- `check`: `--only <facets>`, `--skip <facets>`, `--categories <list>` (component categories, `components` facet only), `--strict` (promote warnings to failures), `--workspace` (include nested repositories in `agents`). Passing the same facet to both `--only` and `--skip` exits `2`.
+
+Commands are limited to `build` (default) and `check`; config fields are limited to `always`, `outputs` and `sources`.
+
+### Output and exit codes
+
+- Human mode: diagnostics and build actions go to stderr; the success summary goes to stdout; `--lang` localizes text.
+- `--json`: stdout contains one JSON document (`schemaVersion: 1`, `command`, `ok`, `facets`, `summary`, `diagnostics`; `build` also includes `fixes` and optional `dryRun`). Logs and warnings go to stderr and never pollute stdout.
+- Exit codes: `0` success (build wrote all changes or had none; check passed); `1` check failed / `build --dry-run` has pending files; `2` usage error, argument conflict, unreadable config or internal error.
+
+### Outputs and mainstream agent compatibility
+
+| Output      | Typical consumers                                             | Notes                                                                                                                                                                                                                         |
+| ----------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AGENTS.md` | Codex, Kilo Code, Cursor and other agents reading `AGENTS.md` | Default output and common entry                                                                                                                                                                                               |
+| `CLAUDE.md` | Claude Code                                                   | Claude Code also reads `AGENTS.md`, but prefers `CLAUDE.md` when both exist. To generate both, put them in the same `outputs` array so every build produces identical content; never hand-edit one while generating the other |
+
+`outputs` defaults to `AGENTS.md` only; configure `outputs: ['AGENTS.md', 'CLAUDE.md']` to support both agents from one build. Paths in the gate and index are absolute for direct local opening; to commit outputs or reuse across machines, commit config and rule sources and run `build` on the target machine.
+
+## Rule document build contents
+
+| Field           | Required | Constraints                     | Purpose                                             |
+| --------------- | -------- | ------------------------------- | --------------------------------------------------- |
+| `name`          | Yes      | lowercase kebab-case, ≤64 chars | Unique document name for cross-source deduplication |
+| `description`   | Yes      | ≤1024 chars                     | Index copy that lets agents judge relevance         |
+| `license`       | No       | top-level field                 | License identifier                                  |
+| `compatibility` | No       | top-level field                 | Compatibility declaration                           |
+| `metadata`      | No       | top-level field                 | The only place for extension fields                 |
+
+- **Generic document sources**: all scanned documents share frontmatter validation; duplicate `name`, duplicate ID inside a group, the same document matched by multiple indexed sources and missing frontmatter all fail; inline sources validate and strip frontmatter when present.
+- **Rule document generation**: `build` generates each `AGENTS.md` / `CLAUDE.md` configured by `rules.outputs` from the build note, gate (`always`), inline bodies and source-grouped on-demand index; changed files are written to temp files and atomically replaced. Idempotent, and `--dry-run` never writes.
+- **Index base directories**: each source group appears once with its absolute base directory and entries only carry document ID + description; distinct groups are never merged even under the same parent.
+- **Read-only boundary**: `check` never modifies `AGENTS.md` / `CLAUDE.md` or other version-controlled outputs; missing or stale configured rule documents are errors.
+- **`agents` facet**: covers consistency of all configured outputs by default; `--workspace` also covers nested repositories, rule scripts, dependencies, submodule mounts and project templates.
+- **`rules` facet**: covers rule file validation and rule repository structure checks (theme dirs, links, submodule mounts, project header, plaintext tokens) plus `sources` config, scan, match and metadata validation; rule document checks follow configured `outputs`.
+- **`components` / `i18n` / `sub-components` facets**: component directory structure and demos, i18n locale files and demo text, composite `subComponents` implementation and docs; enabled automatically for component targets, or explicitly via `--only` for regular repositories.
+
+## Programmatic API
+
+The package root (`@uilo/cli-rules`) exports typed high-level APIs; CLI command internals are private:
+
+```ts
+import {
+  agentsBodyBytes,
+  buildRuleDocuments,
+  collectRuleSources,
+  collectRules,
+  composeAgents,
+  isRulesRepo,
+  parseFrontmatter,
+  readRulesConfig,
+  RULE_DOCUMENT_FILES,
+  ruleOutputFiles,
+  validateRules,
+  writeAgentsIndex,
+} from '@uilo/cli-rules';
+
+const config = readRulesConfig(process.cwd());
+const { entries } = collectRuleSources(process.cwd(), config);
+const files = ruleOutputFiles(config);
+buildRuleDocuments(process.cwd(), entries, config);
+```
+
+- `parseFrontmatter(text)`: parse `---` frontmatter and return `{ meta, body, hash }` or `null`.
+- `isRulesRepo(root)`: detect the rules source repository (`package.json` name `agent-rules`).
+- `collectRuleSources(root, config?, options?)`: scan configured `rules.sources`, returning `{ config, groups, inlineBlocks, entries, alwaysEntries, missing, errors, stats }`; each group has `name`, optional `desc`, a unified absolute `baseDir` and `entries` sorted by ID / path; entries have `id`, `name`, `description`, `title`, `path`, `absPath`, `source`.
+- `collectRules(root, options?)`: scan indexed documents (excluding inline source bodies), returning `{ rules, missing, stats }`; options include `stateDir` and `useCache`.
+- `readRulesConfig(root)`: read and normalize the `rules` section of `uilo.config.*`, returning `{ always, outputs, sources, error }`; omitted `sources` expands to built-in defaults.
+- `ruleOutputFiles(config)`: return configured rule document outputs, falling back to `['AGENTS.md']`.
+- `validateRules(root)`: return `{ errors, rules }` without changing files; validates config, source scan, frontmatter, duplicates and size.
+- `composeAgents(root, rules, config, options?)`: return full rule document text (gate, inline bodies and on-demand index); `withIndex: false` excludes the index.
+- `agentsBodyBytes(root, rules, config)`: UTF-8 byte size excluding the on-demand index.
+- `buildRuleDocuments(root, rules, config, options?)`: preflight config and sources, then build configured documents (or `options.files` override) and return changed files; `dryRun: true` writes nothing.
+- `writeAgentsIndex(root, rules, config, file?)`: compatibility single-file writer that atomically writes `AGENTS.md` (or the given file) and returns the absolute path.
+- `RULE_DOCUMENT_FILES`: supported rule document names `['AGENTS.md', 'CLAUDE.md']`.
+- `RULE_THEME_NAMES`: built-in rule theme directory names. See the API reference for types such as `RuleSource`, `NormalizedRuleSource`, `RuleEntry`, `RuleSourceGroup`, `InlineSourceBlock`, `CollectRuleSourcesResult`, `RulesConfigResult`.
+
+See the API reference at the end of this README for full signatures and fields.
+
+## CI and release checks
+
+```bash
+# CI read-only check: all applicable facets in one process
+pnpm exec uilo-rules check
+
+# Only selected facets with machine-readable JSON
+pnpm exec uilo-rules check --only rules,agents --json
+
+# Check nested rule repositories in a monorepo
+pnpm exec uilo-rules check --only agents --workspace --json
+
+# Local rule document build (default command; do not replace read-only check in CI)
+pnpm exec uilo-rules build
+pnpm exec uilo-rules build --workspace
+```
+
+- After installing independently, a sub-repository can build rule documents with `uilo-rules build` and validate its `uilo.config.*` `rules` section, rule documents and component structure with `uilo-rules check`; root `pnpm test:rules` covers this package's tests and the rules pipeline.
+- Changing build or check behavior requires updating this package's tests and root rule tests.
+
+## FAQ and troubleshooting
+
+**`check` reports missing or stale rule documents**: run `uilo-rules build` to regenerate; `check` is read-only and never writes.
+
+**`sources` reports unmatched files**: explicit sources must match at least one file; confirm `glob` / `exclude` are root-relative, files end with `.md`, and they are not under skipped directories such as `node_modules`, `.git` or `dist`. Only default sources may be absent.
+
+**inline and index conflicts**: within one source, inline matches exit the index automatically; cross-source duplicates or conflicts with `always` fail; merge or drop one source.
+
+**16KB body limit exceeded**: build note, `always` gate and all inline bodies count toward the 16384-byte limit; convert large documents into indexed sources (omit `inline` or set `false`) and keep only entry points in the gate.
+
+**Claude Code does not read `AGENTS.md`**: Claude Code prefers `CLAUDE.md` when both files exist in the same directory; set `outputs` to `['AGENTS.md', 'CLAUDE.md']` and ensure generated files are where the agent reads.
+
+**Monorepo sub-repositories are not updated**: each sub-repository needs its own `uilo.config.*`; run `uilo-rules build --workspace` at the root and validate with `uilo-rules check --workspace`.
+
+## Conventions
+
+- Rule documents follow the Agent Skills spec; extension fields belong in `metadata`.
+- Prefer repository-relative paths in config and rule sources; generated `AGENTS.md` / `CLAUDE.md` are local gitignored outputs and contain absolute paths (gate and index base directories), never written back to rule sources or config.
+- Output files are determined only by `rules.outputs` (`AGENTS.md` / `CLAUDE.md`); do not replace the build with scripts or manual copies.
+- `sources` is generic document-source config: it does not distinguish rules / Skills; `name` groups, `desc` guides usage, and `inline` (boolean or selector array) controls inlining; it never copies, installs or distributes Skills.
+- Skipped directories: `node_modules`, `.git`, `dist`, `build`, `coverage`, `.vitepress`, `.turbo`, `.cache` and `templates`.
 
 ## Commands
 
@@ -31,7 +445,6 @@ Uilo rule document builder and check CLI
 | `--lang`     | string  | `en-US` | Output language                          |
 | `--json`     | boolean | —       | Structured output                        |
 | `--no-color` | boolean | —       | Disable ANSI colors                      |
-| `--no-local` | boolean | —       | Exclude local rules                      |
 
 ### `build`
 
@@ -50,285 +463,16 @@ Read-only checks for rule docs, rules and component structure (CI gate)
 
 **Usage**: `uilo-rules check [options]`
 
-| Options        | Type    | Default | Description                                        |
-| -------------- | ------- | ------- | -------------------------------------------------- |
-| `--only`       | string  | —       | Run only these comma-separated facets              |
-| `--skip`       | string  | —       | Skip these comma-separated facets                  |
-| `--categories` | string  | —       | Comma separated component category list            |
-| `--strict`     | boolean | —       | Promote warnings to failures                       |
-| `--workspace`  | boolean | —       | Include nested rule repositories in build or check |
-
-The default command is `build`: running `uilo-rules` without a subcommand is equivalent to `uilo-rules build`. `check` runs only when explicitly requested and never modifies generated files.
-
-## Quick start
-
-```bash
-pnpm add -D @uilo/cli-rules @uilo/config
-
-# Build rule documents from config (default command; build may be omitted)
-pnpm exec uilo-rules
-
-# Build rule documents for nested rule repositories in a monorepo
-pnpm exec uilo-rules build --workspace
-
-# Explicit read-only checks (CI gate)
-pnpm exec uilo-rules check
-```
-
-## Minimal runnable project
-
-Rule scanning depends on `docs/agents` and frontmatter. Recommended minimum layout:
-
-```text
-project/
-├── package.json
-├── uilo.config.ts
-├── AGENTS.project.md
-├── AGENTS.md                    # generated by uilo-rules build (default output)
-├── CLAUDE.md                    # optional: generated when configured in outputs
-└── docs/agents/
-    ├── AGENTS.md
-    └── core/规则体系.md
-```
-
-```ts
-// uilo.config.ts
-import { defineUiloConfig } from '@uilo/config/docs';
-import { defineRulesConfig } from '@uilo/config/rules';
-
-export default defineUiloConfig({
-  rules: defineRulesConfig({
-    always: ['core/规则体系'],
-    resident: [],
-    outputs: ['AGENTS.md', 'CLAUDE.md'],
-  }),
-});
-```
-
-```md
----
-name: core-rules
-description: The rule system note to read before any operation.
----
-
-# Rule system
-
-Body content.
-```
-
-Put project-specific diffs in `AGENTS.project.md`; `AGENTS.local.md` and `docs/agents.local/` contain local content (included by default, excluded with `--no-local`). Generated rule documents must not be edited manually.
-
-## Rules configuration
-
-At the repository root, the `rules` section is read from the first existing file in the order `uilo.config.ts` > `uilo.config.mjs` > `uilo.config.js` > `uilo.config.json`; parent directories are not searched, and missing files mean an empty config. Legacy `rules.config.*` is only a migration fallback with a deprecation warning; do not create new ones:
-
-| Field      | Purpose                                                                                                                                          |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `always`   | Always-loaded rule IDs; rendered as the required-reading gate and excluded from the on-demand index                                              |
-| `resident` | Resident rule IDs; bodies are inlined into rule documents; overlap with `always` fails validation                                                |
-| `outputs`  | Rule documents to build: only `AGENTS.md` / `CLAUDE.md`; defaults to `['AGENTS.md']`; invalid, empty or duplicate values fail                    |
-| `skills`   | Optional add-on: Skill glob groups, each `{ name, glob, exclude? }` or a shorthand glob string; one glob per group, generates a Skill index only |
-| `error`    | Load/config error in the result object; `null` on success                                                                                        |
-
-The rule document body (excluding both rule and Skill indexes) is limited to 16384 bytes; `check --only rules` reports per-`resident` byte sizes when exceeded.
-
-### Optional add-on: `rules.skills` groups
-
-For projects that already keep a unified `skills/` directory but cannot reuse it directly because each agent uses a different native Skill directory: do not move, copy, install or distribute skills; only index existing `SKILL.md` `name` / `description` metadata into a separate Skill index.
-
-```ts
-import { defineRulesConfig } from '@uilo/config/rules';
-
-rules: defineRulesConfig({
-  always: [],
-  resident: [],
-  outputs: ['AGENTS.md', 'CLAUDE.md'],
-  skills: [
-    { name: 'Project Skills', glob: 'skills/*', exclude: ['skills/archive/**'] },
-    { name: 'Kit Skills', glob: 'packages/kit/skills/*' },
-    'extras/exact-skill',
-  ],
-});
-```
-
-- Each glob is its own group; group names come from `name` (or the glob for shorthand strings) and must be unique.
-- `glob` / `exclude` are repository-root-relative patterns supporting `*`, `**`, `?`, `{a,b}`, etc.; absolute paths, `~`, `..` and symlink escapes outside the repository are rejected.
-- A matching `SKILL.md` is included directly; a matching directory reads only its root `SKILL.md` (no recursive resource scan; use `**/SKILL.md` explicitly for nested skills). Non-`SKILL.md` matches are ignored.
-- A positive glob matching no `SKILL.md` is an error; `exclude` matches the file or any ancestor directory; results sort by `name` then path.
-- `SKILL.md` frontmatter validation: lowercase kebab-case `name` (≤64 chars), required `description` (≤1024 chars), only Skill-spec top-level fields; duplicate `name` across groups fails; metadata changes make `check --only agents` report stale outputs.
-- Generates a Skill index only: no body inlining, no resource copying or execution; the Skill index does not count toward the 16KB body limit.
-
-Rule and Skill index fragments in generated documents:
-
-```md
-## 规则索引
-
-### 公共规则
-
-> 基准目录：`/abs/project/docs/agents`
-
-- `core/规则体系` — 开始任务前读取
-
-### 项目规则
-
-> 基准目录：`/abs/project/docs/agents.project`
-
-- `项目规则` — 项目特定规则
-
-## Skill 索引（按需）
-
-### 项目 Skill
-
-> 基准目录：`/abs/project/skills`
-
-- `uilo-kit` — 使用 @uilo/kit 开发组件与页面时加载
-  - 入口：`uilo-kit/SKILL.md`
-```
-
-Each group declares its absolute base directory once; the rule index groups by public / project source while the Skill index groups by each glob, and distinct groups are never merged.
-
-## Commands and common options
-
-```bash
-uilo-rules                 # default: equivalent to build
-uilo-rules build [options] # build rule documents from config; supports --dry-run / --workspace
-uilo-rules check [options] # read-only: run all applicable checks
-```
-
-### Build command (`build`)
-
-- Writes all rule documents from `rules.outputs` (defaults to `AGENTS.md` only); content composes `AGENTS.project.md`, the required-reading gate (`always`), resident bodies (`resident`), `AGENTS.local.md`, rule indexes grouped by source and optional Skill indexes.
-- Indexes use local absolute base directories: the required-reading gate uses the repository root; rule indexes split into public / project groups with one base directory each; each Skill glob group declares its own base directory; entries never repeat absolute paths.
-- Atomic and idempotent; `--dry-run` prints the plan without writing and exits `1` when files would change.
-- `--workspace` also builds rule documents for nested rule repositories, using each repository's own `uilo.config.*` `outputs` and `skills` with its own repository root resolved as the local absolute base directory.
-- Build preflights `rules.outputs`, `rules.skills` and Skill matching/metadata and does not write when preflight fails. It does not run component or i18n checks; run `uilo-rules check` explicitly for validation.
-
-### Check command (`check`) and facets
-
-`check` selects facets with `--only <list>` / `--skip <list>`; when omitted, applicable facets are enabled automatically for the target. `check` is always read-only.
-
-| Facet            | Checks                                                                                                                                                                                        | Writes |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| `rules`          | Frontmatter, config overlap, duplicate IDs/names, rule document size; links, theme directories, submodule mounts, plaintext tokens, project headers; Skill glob / match / metadata validation | No     |
-| `agents`         | All configured rule documents (`AGENTS.md` / `CLAUDE.md`) match rule sources / Skill metadata; with `--workspace`, nested rule document sync and rule repo checks                             | No     |
-| `components`     | Component `AGENTS.md`, `tests/`, `.en-US.vue` companions for Chinese examples                                                                                                                 | No     |
-| `i18n`           | Component i18n catalogs and example copy                                                                                                                                                      | No     |
-| `sub-components` | Composite component `subComponents` conventions, implementation, tests and docs                                                                                                               | No     |
-
-### Global and command options
-
-- Global options: `--root <dir>` target repository or component directory (default cwd); `--lang <locale>` human output language (default `en-US`); `--json` single JSON document on stdout; `--no-color` disable ANSI colors; `--no-local` exclude local rules; `-h, --help`; `-V, --version`. Global options may appear before or after the command.
-- `build`: `--dry-run` plan rule document writes / updates; `--workspace` include nested rule repositories.
-- `check`: `--only <facets>`, `--skip <facets>`, `--categories <list>` component category list, `--strict` promote warnings to failures, `--workspace` include nested rules repositories in the `agents` check. Selecting the same facet in both `--only` and `--skip` exits with code `2`.
-- Hidden options: `--components` aliases `--categories`; `--state <dir>` sets the cache directory; `build --lenient` downgrades non-root sub-repo failures to warnings for workspace initialization. They do not appear in main help.
-
-### Legacy command migration
-
-`fix` and legacy commands remain as hidden compatibility adapters with deprecation warnings; short aliases (`c` / `v` / `i` / `a` / `cr` / `cs` / `ci`) and conflicting short options are removed. Use `build` / `check` for all new usage:
-
-| Legacy command                                    | Replacement                                         |
-| ------------------------------------------------- | --------------------------------------------------- |
-| `uilo-rules` (old default check)                  | `uilo-rules build` (new default)                    |
-| `uilo-rules fix --only agents`                    | `uilo-rules build`                                  |
-| `uilo-rules check`                                | `uilo-rules check`                                  |
-| `uilo-rules validate` / `check-rules`             | `uilo-rules check --only rules`                     |
-| `uilo-rules index` / `index --check`              | `uilo-rules check --only agents`                    |
-| `uilo-rules index --write`                        | `uilo-rules build`                                  |
-| `uilo-rules agents` / `agents --check`            | `uilo-rules check --only agents --workspace`        |
-| `uilo-rules agents --write`                       | `uilo-rules build --workspace`                      |
-| `uilo-rules check-i18n [--component d]`           | `uilo-rules check --only i18n [--root d]`           |
-| `uilo-rules check-sub-components [--component d]` | `uilo-rules check --only sub-components [--root d]` |
-
-The old `--file <file>` option is no longer available; declare output files through `rules.outputs` in `uilo.config.*` instead.
-
-### Output and exit codes
-
-- Human mode: diagnostics and build actions go to stderr, the success summary goes to stdout; `--lang` controls localized text.
-- `--json`: stdout contains exactly one JSON document (`schemaVersion: 1`, `command`, `ok`, `facets`, `summary`, `diagnostics`; `build` also includes `fixes` and optional `dryRun`). Logs, warnings and deprecation notices go to stderr and never pollute stdout.
-- Exit codes: `0` success (`build` has no changes or wrote all files; `check` passed); `1` `check` failures / `build --dry-run` has pending writes; `2` usage errors, conflicting options, unreadable config or internal errors.
-
-## What gets built and checked
-
-- **Rule frontmatter**: only top-level keys `name`, `description`, `license`, `compatibility`, `metadata` are allowed; `name` is required, lowercase kebab-case (≤64 chars); `description` is required (≤1024 chars).
-- **Rule scopes**: `docs/agents` holds public rules, `docs/agents.project` project rules, `docs/agents.local` local rules. Duplicate `id`/`name` and missing frontmatter fail checks; local files missing frontmatter are skipped.
-- **Rule document generation**: `build` generates each configured `AGENTS.md` / `CLAUDE.md` from `AGENTS.project.md`, the required-reading gate (`always`), resident bodies (`resident`), `AGENTS.local.md`, source-grouped rule indexes and optional Skill indexes; changed files are staged to temporary files and atomically replaced. It is idempotent and `--dry-run` never writes.
-- **Index base directories**: the required-reading gate declares the absolute repository root; rule indexes split into public / project groups; Skill indexes split by each glob group; each group declares one absolute base directory while entries stay relative. Distinct groups are never merged even when they share a parent directory.
-- **Optional Skill integration**: `rules.skills` only globs and collects `SKILL.md` metadata, emitting `name — description` and relative entries per group; it never inlines, copies resources or modifies native Skill directories.
-- **Read-only boundary**: `check` never modifies `AGENTS.md` / `CLAUDE.md` or other tracked generated files; missing or stale configured rule documents fail.
-- **`agents` facet**: covers consistency of all configured outputs in the current repository (including stale Skill indexes); with `--workspace` it also covers nested rule documents, rule scripts, dependencies, submodules and project template checks.
-- **`rules` facet**: covers rule file validation and rule repository structure checks (theme directories, links, submodule mounts, project headers, plaintext tokens) plus `rules.skills` group validation; rule document checks follow configured `outputs`.
-- **`components` / `i18n` / `sub-components` facets**: component structure and examples, i18n catalogs and example copy, composite component `subComponents` implementation and docs; enabled automatically for component targets and selectable via `--only` elsewhere.
-
-## Programmatic API
-
-The `@uilo/cli-rules` package root exports typed high-level APIs; CLI command implementations stay internal:
-
-```ts
-import {
-  agentsBodyBytes,
-  buildRuleDocuments,
-  collectRules,
-  collectSkills,
-  composeAgents,
-  isRulesRepo,
-  parseFrontmatter,
-  readRulesConfig,
-  RULE_DOCUMENT_FILES,
-  ruleOutputFiles,
-  validateRules,
-  writeAgentsIndex,
-} from '@uilo/cli-rules';
-
-const { rules } = collectRules(process.cwd(), { useCache: false });
-const config = readRulesConfig(process.cwd());
-const files = ruleOutputFiles(config);
-const skills = collectSkills(process.cwd(), config);
-buildRuleDocuments(process.cwd(), rules, config);
-```
-
-- `parseFrontmatter(text)`: returns `{ meta, body, hash }` or `null` when frontmatter is absent.
-- `isRulesRepo(root)`: whether the directory is the rules source repo (`package.json` name is `agent-rules`).
-- `collectRules(root, options?)`: scans public / project / local layers and returns `{ rules, missing, stats }`; `options` supports `stateDir`, `includeLocal`, `useCache`.
-- `collectSkills(root, config?)`: collects `SKILL.md` per normalized `rules.skills` glob group and returns `{ groups, errors }`; each group has `name`, `glob`, a unified absolute `baseDir` and `skills` sorted by `name` / path (with root-relative `path` and base-relative `entry`). Never copies, inlines or distributes skills.
-- `readRulesConfig(root)`: reads and normalizes the `rules` section of `uilo.config.*` (with legacy `rules.config.*` fallback) into `{ always, resident, outputs, skills, error }`.
-- `ruleOutputFiles(config)`: returns configured rule document outputs, defaulting to `['AGENTS.md']`.
-- `validateRules(root, options?)`: returns `{ errors, rules }` without mutating files; also validates `rules.skills` glob matches and Skill metadata.
-- `composeAgents(root, rules, config, options?)`: returns full rule document text (source-grouped rule indexes, glob-grouped Skill indexes and local absolute base directories); `withIndex: false` omits both indexes.
-- `agentsBodyBytes(root, rules, config)`: returns UTF-8 byte size without rule or Skill indexes.
-- `buildRuleDocuments(root, rules, config, options?)`: preflights config and skills, builds rule documents from config (or `options.files` override) and returns changed files; `dryRun: true` does not write.
-- `writeAgentsIndex(root, rules, config, file?)`: compatible single-file writer that atomically writes `AGENTS.md` (or the given file) and returns the absolute target path.
-- `RULE_DOCUMENT_FILES`: supported rule document names `['AGENTS.md', 'CLAUDE.md']`.
-- `RULE_THEME_NAMES`: constant list of built-in rule theme directories. See the API reference for types `RuleSkillGroup`, `RuleSkillSource`, `NormalizedSkillGroup`, `SkillEntry`, `SkillGroup` and `CollectSkillsResult`.
-
-See the generated API reference at the end of this page for full signatures and field descriptions.
-
-## CI and release checks
-
-```bash
-# CI read-only checks: aggregate all applicable checks in one process
-pnpm exec uilo-rules check
-
-# Check selected facets and emit machine-readable JSON
-pnpm exec uilo-rules check --only rules,agents --json
-
-# Check nested rules repositories in a monorepo
-pnpm exec uilo-rules check --only agents --workspace --json
-
-# Build rule documents locally (default command; do not replace read-only check in CI)
-pnpm exec uilo-rules build
-pnpm exec uilo-rules build --workspace
-```
-
-- After installing in a sub-repo, generate rule documents with `uilo-rules build` and validate the `rules` section of `uilo.config.*`, rule documents and component structure with `uilo-rules check`; root `pnpm test:rules` covers this package's tests and the rules pipeline.
-- Behavior changes need corresponding tests in this package and the root rules tests.
-
-## Conventions
-
-- Rule bodies follow the Agent Skills specification; extension fields must live under `metadata`.
-- Generated `AGENTS.md` / `CLAUDE.md` write unified absolute base directories only locally (gitignored, never committed); rule sources, config and entries remain repository-relative. Local rules and `AGENTS.local.md` are excluded from the public index; generated files are gitignored.
-- Output files are determined only by `rules.outputs` (`AGENTS.md` / `CLAUDE.md`); do not replace the builder with scripts or manual copies.
-- `rules.skills` is an optional add-on: it only generates Skill indexes; it never copies, installs, distributes or executes skills; each glob is an independent group with its own base directory.
-- Template directories `templates/`, `node_modules`, `.git`, build output and coverage directories are skipped.
+| Options        | Type    | Default | Description                                                  |
+| -------------- | ------- | ------- | ------------------------------------------------------------ |
+| `--only`       | string  | —       | Run only these comma-separated facets                        |
+| `--skip`       | string  | —       | Skip these comma-separated facets                            |
+| `--categories` | string  | —       | Comma separated component categories (components facet only) |
+| `--strict`     | boolean | —       | Promote warnings to failures                                 |
+| `--workspace`  | boolean | —       | Include nested rule repositories in build or check           |
+
+<details>
+<summary>API reference (expand)</summary>
 
 ## API
 
@@ -342,11 +486,11 @@ parseFrontmatter(text: string): ParsedFrontmatter | null
 
 Parse `---` frontmatter; return null when absent.
 
-| Parameter | Type     | Default | Description     |
-| --------- | -------- | ------- | --------------- |
-| `text`    | `string` | —       | Full file text. |
+| Parameter | Type     | Default | Description |
+| --------- | -------- | ------- | ----------- |
+| `text`    | `string` | —       | —           |
 
-**Returns**：`ParsedFrontmatter | null` — Parsed result or null.
+**Returns**：`ParsedFrontmatter | null`
 
 #### `isRulesRepo`
 
@@ -356,11 +500,27 @@ isRulesRepo(root: string): boolean
 
 Check whether the directory is the rules source repository.
 
-| Parameter | Type     | Default | Description      |
-| --------- | -------- | ------- | ---------------- |
-| `root`    | `string` | —       | Repository root. |
+| Parameter | Type     | Default | Description |
+| --------- | -------- | ------- | ----------- |
+| `root`    | `string` | —       | —           |
 
-**Returns**：`boolean` — Whether it is the rules source repo.
+**Returns**：`boolean`
+
+#### `collectRuleSources`
+
+```ts
+collectRuleSources(root: string, config?: Partial<RulesConfigResult> | Record<string, unknown>, options?: CollectRulesOptions): CollectRuleSourcesResult
+```
+
+Scan configured sources and return groups, inline blocks, entries, resolved always entries and errors.
+
+| Parameter  | Type                                                    | Default | Description |
+| ---------- | ------------------------------------------------------- | ------- | ----------- |
+| `root`     | `string`                                                | —       | —           |
+| `config?`  | `Partial<RulesConfigResult> \| Record<string, unknown>` | —       | —           |
+| `options?` | `CollectRulesOptions`                                   | —       | —           |
+
+**Returns**：`CollectRuleSourcesResult`
 
 #### `collectRules`
 
@@ -368,14 +528,14 @@ Check whether the directory is the rules source repository.
 collectRules(root: string, options?: CollectRulesOptions): CollectRulesResult
 ```
 
-Scan public / project / local rule layers and read frontmatter.
+Scan indexed documents from configured sources (excluding inline source bodies).
 
-| Parameter  | Type                  | Default | Description         |
-| ---------- | --------------------- | ------- | ------------------- |
-| `root`     | `string`              | —       | Repository root.    |
-| `options?` | `CollectRulesOptions` | —       | Collection options. |
+| Parameter  | Type                  | Default | Description |
+| ---------- | --------------------- | ------- | ----------- |
+| `root`     | `string`              | —       | —           |
+| `options?` | `CollectRulesOptions` | —       | —           |
 
-**Returns**：`CollectRulesResult` — Rules, missing files and stats.
+**Returns**：`CollectRulesResult`
 
 #### `readRulesConfig`
 
@@ -383,61 +543,60 @@ Scan public / project / local rule layers and read frontmatter.
 readRulesConfig(root: string): RulesConfigResult
 ```
 
-Read and normalize the `rules` section from `uilo.config.ts > .mjs > .js > .json`, with legacy `rules.config.*` fallback.
+Read and normalize the `rules` section from `uilo.config.ts > .mjs > .js > .json`.
 
-| Parameter | Type     | Default | Description      |
-| --------- | -------- | ------- | ---------------- |
-| `root`    | `string` | —       | Repository root. |
+| Parameter | Type     | Default | Description |
+| --------- | -------- | ------- | ----------- |
+| `root`    | `string` | —       | —           |
 
-**Returns**：`RulesConfigResult` — Normalized config and load error.
+**Returns**：`RulesConfigResult`
 
 #### `validateRules`
 
 ```ts
-validateRules(root: string, options?: ValidateRulesOptions): ValidateRulesResult
+validateRules(root: string): ValidateRulesResult
 ```
 
-Validate frontmatter rules, duplicate ids/names, config and rule document size limit.
+Validate config, sources, frontmatter, duplicates and body size.
 
-| Parameter  | Type                   | Default | Description         |
-| ---------- | ---------------------- | ------- | ------------------- |
-| `root`     | `string`               | —       | Repository root.    |
-| `options?` | `ValidateRulesOptions` | —       | Validation options. |
+| Parameter | Type     | Default | Description |
+| --------- | -------- | ------- | ----------- |
+| `root`    | `string` | —       | —           |
 
-**Returns**：`ValidateRulesResult` — Errors and collected rules.
+**Returns**：`ValidateRulesResult`
 
 #### `composeAgents`
 
 ```ts
-composeAgents(root: string, rules: RuleEntry[], config: RulesConfigResult, options?: ComposeAgentsOptions): string
+composeAgents(root: string, rules: RuleEntry[], config: RulesConfigResult | Record<string, unknown>, options?: ComposeAgentsOptions): string
 ```
 
-Compose rule document content: gate, project rules, resident rules, local rules and on-demand index.
+Compose rule document content: gate, inline source bodies and on-demand index.
 
-| Parameter  | Type                   | Default | Description          |
-| ---------- | ---------------------- | ------- | -------------------- |
-| `root`     | `string`               | —       | Repository root.     |
-| `rules`    | `RuleEntry[]`          | —       | Collected rules.     |
-| `config`   | `RulesConfigResult`    | —       | Normalized config.   |
-| `options?` | `ComposeAgentsOptions` | —       | Composition options. |
+| Parameter  | Type                                           | Default | Description |
+| ---------- | ---------------------------------------------- | ------- | ----------- |
+| `root`     | `string`                                       | —       | —           |
+| `rules`    | `RuleEntry[]`                                  | —       | —           |
+| `config`   | `RulesConfigResult \| Record<string, unknown>` | —       | —           |
+| `options?` | `ComposeAgentsOptions`                         | —       | —           |
 
-**Returns**：`string` — Composed Markdown text.
+**Returns**：`string`
 
 #### `agentsBodyBytes`
 
 ```ts
-agentsBodyBytes(root: string, rules: RuleEntry[], config: RulesConfigResult): number
+agentsBodyBytes(root: string, rules: RuleEntry[], config: RulesConfigResult | Record<string, unknown>): number
 ```
 
 Compute rule document byte size without the on-demand index.
 
-| Parameter | Type                | Default | Description        |
-| --------- | ------------------- | ------- | ------------------ |
-| `root`    | `string`            | —       | Repository root.   |
-| `rules`   | `RuleEntry[]`       | —       | Collected rules.   |
-| `config`  | `RulesConfigResult` | —       | Normalized config. |
+| Parameter | Type                                           | Default | Description |
+| --------- | ---------------------------------------------- | ------- | ----------- |
+| `root`    | `string`                                       | —       | —           |
+| `rules`   | `RuleEntry[]`                                  | —       | —           |
+| `config`  | `RulesConfigResult \| Record<string, unknown>` | —       | —           |
 
-**Returns**：`number` — UTF-8 byte size.
+**Returns**：`number`
 
 #### `ruleOutputFiles`
 
@@ -447,89 +606,66 @@ ruleOutputFiles(config: RulesConfigResult): RuleDocumentTarget[]
 
 Get configured rule document outputs, falling back to `AGENTS.md`.
 
-| Parameter | Type                | Default | Description        |
-| --------- | ------------------- | ------- | ------------------ |
-| `config`  | `RulesConfigResult` | —       | Normalized config. |
+| Parameter | Type                | Default | Description |
+| --------- | ------------------- | ------- | ----------- |
+| `config`  | `RulesConfigResult` | —       | —           |
 
-**Returns**：`RuleDocumentTarget[]` — Output file names.
-
-#### `collectSkills`
-
-```ts
-collectSkills(root: string, config?: Partial<RulesConfigResult>): CollectSkillsResult
-```
-
-Collect existing SKILL.md metadata and unified absolute base directories by configured glob groups (no copying or inlining).
-
-| Parameter | Type                         | Default | Description      |
-| --------- | ---------------------------- | ------- | ---------------- |
-| `root`    | `string`                     | —       | Repository root. |
-| `config?` | `Partial<RulesConfigResult>` | —       | Rules config.    |
-
-**Returns**：`CollectSkillsResult` — Grouped results and validation errors.
+**Returns**：`RuleDocumentTarget[]`
 
 #### `buildRuleDocuments`
 
 ```ts
-buildRuleDocuments(root: string, rules: RuleEntry[], config: RulesConfigResult, options?: BuildRuleDocumentsOptions): RuleDocumentChange[]
+buildRuleDocuments(root: string, rules: RuleEntry[], config: RulesConfigResult | Record<string, unknown>, options?: BuildRuleDocumentsOptions): RuleDocumentChange[]
 ```
 
 Build rule documents (AGENTS.md / CLAUDE.md) from config and atomically write changed files.
 
-| Parameter  | Type                        | Default | Description        |
-| ---------- | --------------------------- | ------- | ------------------ |
-| `root`     | `string`                    | —       | Repository root.   |
-| `rules`    | `RuleEntry[]`               | —       | Collected rules.   |
-| `config`   | `RulesConfigResult`         | —       | Normalized config. |
-| `options?` | `BuildRuleDocumentsOptions` | —       | Build options.     |
+| Parameter  | Type                                           | Default | Description |
+| ---------- | ---------------------------------------------- | ------- | ----------- |
+| `root`     | `string`                                       | —       | —           |
+| `rules`    | `RuleEntry[]`                                  | —       | —           |
+| `config`   | `RulesConfigResult \| Record<string, unknown>` | —       | —           |
+| `options?` | `BuildRuleDocumentsOptions`                    | —       | —           |
 
-**Returns**：`RuleDocumentChange[]` — Changed files; no writes in dry-run.
+**Returns**：`RuleDocumentChange[]`
 
 #### `writeAgentsIndex`
 
 ```ts
-writeAgentsIndex(root: string, rules: RuleEntry[], config: RulesConfigResult, file?: string): string
+writeAgentsIndex(root: string, rules: RuleEntry[], config: RulesConfigResult | Record<string, unknown>, file?: string): string
 ```
 
 Atomically write the AGENTS.md index file and return the target path.
 
-| Parameter | Type                | Default | Description                           |
-| --------- | ------------------- | ------- | ------------------------------------- |
-| `root`    | `string`            | —       | Repository root.                      |
-| `rules`   | `RuleEntry[]`       | —       | Collected rules.                      |
-| `config`  | `RulesConfigResult` | —       | Normalized config.                    |
-| `file?`   | `string`            | —       | Target file, defaults to `AGENTS.md`. |
+| Parameter | Type                                           | Default | Description |
+| --------- | ---------------------------------------------- | ------- | ----------- |
+| `root`    | `string`                                       | —       | —           |
+| `rules`   | `RuleEntry[]`                                  | —       | —           |
+| `config`  | `RulesConfigResult \| Record<string, unknown>` | —       | —           |
+| `file?`   | `string`                                       | —       | —           |
 
-**Returns**：`string` — Absolute target file path.
+**Returns**：`string`
 
 ### Variables
 
 | Variable              | Type                            | Value | Description                          |
 | --------------------- | ------------------------------- | ----- | ------------------------------------ |
-| `RULE_DOCUMENT_FILES` | `readonly RuleDocumentTarget[]` | —     | Supported rule document file names.  |
 | `RULE_THEME_NAMES`    | `readonly string[]`             | —     | Built-in rule theme directory names. |
+| `RULE_DOCUMENT_FILES` | `readonly RuleDocumentTarget[]` | —     | Supported rule document file names.  |
 
 ### Type definitions
-
-#### `RuleScope`
-
-Rule file scope.
-
-```ts
-'public' | 'project' | 'local';
-```
 
 #### `FrontmatterMeta`
 
 Metadata parsed from frontmatter.
 
-| Field            | Type                      | Default | Description             |
-| ---------------- | ------------------------- | ------- | ----------------------- |
-| `name?`          | `string`                  | `—`     | Agent Skills name.      |
-| `description?`   | `string`                  | `—`     | Trigger description.    |
-| `license?`       | `string`                  | `—`     | License.                |
-| `compatibility?` | `string`                  | `—`     | Compatibility note.     |
-| `metadata?`      | `Record<string, unknown>` | `—`     | Extended rule metadata. |
+| Field            | Type                      | Default | Description          |
+| ---------------- | ------------------------- | ------- | -------------------- |
+| `name?`          | `string`                  | `—`     | Agent Skills name.   |
+| `description?`   | `string`                  | `—`     | Trigger description. |
+| `license?`       | `string`                  | `—`     | License.             |
+| `compatibility?` | `string`                  | `—`     | Compatibility note.  |
+| `metadata?`      | `Record<string, unknown>` | `—`     | Extended metadata.   |
 
 #### `ParsedFrontmatter`
 
@@ -543,26 +679,94 @@ Parsed frontmatter result.
 
 #### `RuleEntry`
 
-Rule entry summary.
+Document entry summary.
 
-| Field          | Type        | Default | Description                                              |
-| -------------- | ----------- | ------- | -------------------------------------------------------- |
-| `id`           | `string`    | `—`     | Rule ID (relative to the rules directory without `.md`). |
-| `name?`        | `string`    | `—`     | Agent Skills name.                                       |
-| `description?` | `string`    | `—`     | Rule description.                                        |
-| `title`        | `string`    | `—`     | File title.                                              |
-| `scope`        | `RuleScope` | `—`     | Rule scope.                                              |
-| `path`         | `string`    | `—`     | Path relative to the repository root.                    |
+| Field          | Type     | Default | Description                                            |
+| -------------- | -------- | ------- | ------------------------------------------------------ |
+| `id`           | `string` | `—`     | Document ID (wildcard part of the glob without `.md`). |
+| `name?`        | `string` | `—`     | Agent Skills name.                                     |
+| `description?` | `string` | `—`     | Description.                                           |
+| `title`        | `string` | `—`     | File title.                                            |
+| `path`         | `string` | `—`     | Path relative to the repository root.                  |
+| `absPath`      | `string` | `—`     | Absolute file path.                                    |
+| `source`       | `string` | `—`     | Name of the owning source.                             |
+
+#### `RuleSource`
+
+Document source configuration.
+
+| Field       | Type                  | Default | Description                                                                                                                |
+| ----------- | --------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `name`      | `string`              | `—`     | Unique group name.                                                                                                         |
+| `desc?`     | `string`              | `—`     | Optional usage guidance; inherits the shared default when omitted.                                                         |
+| `glob`      | `string \| string[]`  | `—`     | Repository-relative or absolute glob; multiple globs must share one base directory.                                        |
+| `exclude?`  | `string \| string[]`  | `—`     | Exclusion globs.                                                                                                           |
+| `inline?`   | `boolean \| string[]` | `—`     | Inline matched files: `true` inlines all; `string[]` selects by glob, path or document ID.                                 |
+| `optional?` | `boolean`             | `—`     | Whether the source may match nothing (built-in defaults use true; explicit sources default false and fail when unmatched). |
+
+#### `NormalizedRuleSource`
+
+Normalized document source configuration.
+
+| Field       | Type                  | Default | Description                                  |
+| ----------- | --------------------- | ------- | -------------------------------------------- |
+| `name`      | `string`              | `—`     | Group name.                                  |
+| `desc?`     | `string`              | `—`     | Optional usage guidance.                     |
+| `glob`      | `string[]`            | `—`     | Normalized repository-relative globs.        |
+| `exclude`   | `string[]`            | `—`     | Normalized exclusion globs.                  |
+| `inline`    | `boolean \| string[]` | `—`     | Inline setting: boolean or selector list.    |
+| `optional?` | `boolean`             | `—`     | Whether this is an optional built-in source. |
+
+#### `RulesConfigResult`
+
+Result of reading the `rules` section of `uilo.config.*`.
+
+| Field     | Type                     | Default | Description                                                  |
+| --------- | ------------------------ | ------- | ------------------------------------------------------------ |
+| `always`  | `string[]`               | `—`     | Always-reading selectors (document ID or repository path).   |
+| `outputs` | `RuleDocumentTarget[]`   | `—`     | Rule documents to build; defaults to `['AGENTS.md']`.        |
+| `sources` | `NormalizedRuleSource[]` | `—`     | Normalized document sources; built-in defaults when omitted. |
+| `error`   | `string \| null`         | `—`     | Config load or validation error; null on success.            |
+
+#### `InlineSourceFile`
+
+File matched by an inline source.
+
+| Field     | Type     | Default | Description                           |
+| --------- | -------- | ------- | ------------------------------------- |
+| `path`    | `string` | `—`     | Path relative to the repository root. |
+| `absPath` | `string` | `—`     | Absolute file path.                   |
+| `content` | `string` | `—`     | File content.                         |
+
+#### `InlineSourceBlock`
+
+Inline source result block.
+
+| Field   | Type                 | Default | Description                   |
+| ------- | -------------------- | ------- | ----------------------------- |
+| `name`  | `string`             | `—`     | Group name.                   |
+| `desc?` | `string`             | `—`     | Optional usage guidance.      |
+| `files` | `InlineSourceFile[]` | `—`     | Matched files sorted by path. |
+
+#### `RuleSourceGroup`
+
+Index group result.
+
+| Field     | Type          | Default | Description                      |
+| --------- | ------------- | ------- | -------------------------------- |
+| `name`    | `string`      | `—`     | Group name.                      |
+| `desc?`   | `string`      | `—`     | Optional usage guidance.         |
+| `baseDir` | `string`      | `—`     | Unified absolute base directory. |
+| `entries` | `RuleEntry[]` | `—`     | Entries sorted by ID / path.     |
 
 #### `CollectRulesOptions`
 
-Options for collecting rules.
+Options for collecting document sources.
 
-| Field           | Type      | Default | Description                                                                 |
-| --------------- | --------- | ------- | --------------------------------------------------------------------------- |
-| `stateDir?`     | `string`  | `—`     | Index cache directory, defaults to `.kilo/state`.                           |
-| `includeLocal?` | `boolean` | `—`     | Whether to include local rules under `docs/agents.local`, defaults to true. |
-| `useCache?`     | `boolean` | `—`     | Whether to read and write the index cache, defaults to true.                |
+| Field       | Type      | Default | Description                                                  |
+| ----------- | --------- | ------- | ------------------------------------------------------------ |
+| `stateDir?` | `string`  | `—`     | Index cache directory, defaults to `.kilo/state`.            |
+| `useCache?` | `boolean` | `—`     | Whether to read and write the index cache, defaults to true. |
 
 #### `CollectRulesResult`
 
@@ -570,9 +774,24 @@ Rule collection result.
 
 | Field     | Type                                                                                                                                                                    | Default | Description                    |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------ |
-| `rules`   | `RuleEntry[]`                                                                                                                                                           | `—`     | Parsed rules.                  |
+| `rules`   | `RuleEntry[]`                                                                                                                                                           | `—`     | Parsed indexed documents.      |
 | `missing` | `string[]`                                                                                                                                                              | `—`     | Files missing frontmatter.     |
 | `stats`   | `{     /** 本次新解析文件数。 @en Files parsed in this run. */     parsedFiles: number;     /** 扫描文件总数。 @en Total files scanned. */     totalFiles: number;   }` | `—`     | Parse statistics for this run. |
+
+#### `CollectRuleSourcesResult`
+
+Document source collection result.
+
+| Field           | Type                                                                                                                                                                    | Default | Description                                            |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------ |
+| `config`        | `RulesConfigResult`                                                                                                                                                     | `—`     | Normalized config.                                     |
+| `groups`        | `RuleSourceGroup[]`                                                                                                                                                     | `—`     | Index groups in configured order.                      |
+| `inlineBlocks`  | `InlineSourceBlock[]`                                                                                                                                                   | `—`     | Inline blocks in configured order.                     |
+| `entries`       | `RuleEntry[]`                                                                                                                                                           | `—`     | All indexed entries in group order.                    |
+| `alwaysEntries` | `RuleEntry[]`                                                                                                                                                           | `—`     | Resolved always entries in config order, deduplicated. |
+| `missing`       | `string[]`                                                                                                                                                              | `—`     | Files missing frontmatter.                             |
+| `errors`        | `string[]`                                                                                                                                                              | `—`     | Config, glob, match and metadata errors.               |
+| `stats`         | `{     /** 本次新解析文件数。 @en Files parsed in this run. */     parsedFiles: number;     /** 扫描文件总数。 @en Total files scanned. */     totalFiles: number;   }` | `—`     | Parse statistics.                                      |
 
 #### `RuleDocumentTarget`
 
@@ -581,77 +800,6 @@ Supported rule document output targets.
 ```ts
 'AGENTS.md' | 'CLAUDE.md';
 ```
-
-#### `RuleSkillGroup`
-
-Rule skill group configuration.
-
-| Field      | Type                 | Default | Description                                                                        |
-| ---------- | -------------------- | ------- | ---------------------------------------------------------------------------------- |
-| `name`     | `string`             | `—`     | Group name.                                                                        |
-| `glob`     | `string`             | `—`     | Root-relative positive glob; directory matches read the directory's root SKILL.md. |
-| `exclude?` | `string \| string[]` | `—`     | Root-relative exclusion globs.                                                     |
-
-#### `RuleSkillSource`
-
-Skill config item: group object or glob shorthand.
-
-```ts
-RuleSkillGroup | string;
-```
-
-#### `NormalizedSkillGroup`
-
-Normalized skill group configuration.
-
-| Field     | Type       | Default | Description                               |
-| --------- | ---------- | ------- | ----------------------------------------- |
-| `name`    | `string`   | `—`     | Group name.                               |
-| `glob`    | `string`   | `—`     | Normalized root-relative positive glob.   |
-| `exclude` | `string[]` | `—`     | Normalized root-relative exclusion globs. |
-
-#### `RulesConfigResult`
-
-Result of reading the `rules` section of `uilo.config.*` (with legacy `rules.config.*` fallback).
-
-| Field      | Type                     | Default | Description                                           |
-| ---------- | ------------------------ | ------- | ----------------------------------------------------- |
-| `always`   | `string[]`               | `—`     | always rule IDs.                                      |
-| `resident` | `string[]`               | `—`     | resident rule IDs.                                    |
-| `outputs`  | `RuleDocumentTarget[]`   | `—`     | Rule documents to build; defaults to `['AGENTS.md']`. |
-| `skills`   | `NormalizedSkillGroup[]` | `—`     | Normalized skill glob groups.                         |
-| `error`    | `string \| null`         | `—`     | Config load or validation error; null on success.     |
-
-#### `SkillEntry`
-
-Single skill entry summary.
-
-| Field          | Type     | Default | Description                                          |
-| -------------- | -------- | ------- | ---------------------------------------------------- |
-| `name?`        | `string` | `—`     | Agent Skills name.                                   |
-| `description?` | `string` | `—`     | Trigger description.                                 |
-| `path`         | `string` | `—`     | SKILL.md path relative to the repository root.       |
-| `entry`        | `string` | `—`     | SKILL.md entry relative to the group base directory. |
-
-#### `SkillGroup`
-
-Skill glob group result.
-
-| Field     | Type           | Default | Description                      |
-| --------- | -------------- | ------- | -------------------------------- |
-| `name`    | `string`       | `—`     | Group name.                      |
-| `glob`    | `string`       | `—`     | Normalized glob.                 |
-| `baseDir` | `string`       | `—`     | Unified absolute base directory. |
-| `skills`  | `SkillEntry[]` | `—`     | Skills sorted by name / path.    |
-
-#### `CollectSkillsResult`
-
-Skill collection result.
-
-| Field    | Type           | Default | Description                                        |
-| -------- | -------------- | ------- | -------------------------------------------------- |
-| `groups` | `SkillGroup[]` | `—`     | Valid groups in configured order.                  |
-| `errors` | `string[]`     | `—`     | Config, glob match and metadata validation errors. |
 
 #### `BuildRuleDocumentsOptions`
 
@@ -672,15 +820,6 @@ Single rule document build result.
 | `path`   | `string`                                 | `—`     | Path relative to the repository root. |
 | `action` | `'write' \| 'update'`                    | `—`     | Write action.                         |
 
-#### `ValidateRulesOptions`
-
-Options for validating rules.
-
-| Field           | Type      | Default | Description                                       |
-| --------------- | --------- | ------- | ------------------------------------------------- |
-| `stateDir?`     | `string`  | `—`     | Index cache directory, defaults to `.kilo/state`. |
-| `includeLocal?` | `boolean` | `—`     | Whether to include local rules, defaults to true. |
-
 #### `ValidateRulesResult`
 
 Rule validation result.
@@ -688,12 +827,14 @@ Rule validation result.
 | Field    | Type          | Default | Description        |
 | -------- | ------------- | ------- | ------------------ |
 | `errors` | `string[]`    | `—`     | Validation errors. |
-| `rules`  | `RuleEntry[]` | `—`     | Collected rules.   |
+| `rules`  | `RuleEntry[]` | `—`     | Collected entries. |
 
 #### `ComposeAgentsOptions`
 
 Options for composing rule documents.
 
-| Field        | Type      | Default | Description                                                            |
-| ------------ | --------- | ------- | ---------------------------------------------------------------------- |
-| `withIndex?` | `boolean` | `—`     | Whether to include on-demand rule and skill indexes, defaults to true. |
+| Field        | Type      | Default | Description                                               |
+| ------------ | --------- | ------- | --------------------------------------------------------- |
+| `withIndex?` | `boolean` | `—`     | Whether to include the on-demand index, defaults to true. |
+
+</details>

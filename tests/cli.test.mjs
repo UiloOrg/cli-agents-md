@@ -50,12 +50,14 @@ test('帮助默认列出 build 与 check，并显示全局选项与示例', () =
   assert.equal(buildHelp.status, 0);
   assert.match(buildHelp.stdout, /--dry-run/);
   assert.match(buildHelp.stdout, /--workspace/);
+  assert.doesNotMatch(buildHelp.stdout, /--lenient/);
   assert.match(buildHelp.stdout, /Global Options:/);
 
   const checkHelp = run(process.cwd(), ['check', '--help']);
   assert.equal(checkHelp.status, 0);
   assert.match(checkHelp.stdout, /--only <facets>/);
   assert.match(checkHelp.stdout, /--root <dir>/);
+  assert.doesNotMatch(checkHelp.stdout, /--components/);
 });
 
 test('默认命令为 build 且 --json 只输出单个 JSON 文档', async (t) => {
@@ -136,7 +138,7 @@ test('按配置构建多个规则文档目标，check 同时校验', async (t) =
   const root = await makeProject(t, { build: false });
   await writeFile(
     join(root, 'uilo.config.json'),
-    JSON.stringify({ rules: { always: [], resident: [], outputs: ['AGENTS.md', 'CLAUDE.md'] } }),
+    JSON.stringify({ rules: { always: [], outputs: ['AGENTS.md', 'CLAUDE.md'] } }),
   );
 
   const built = run(root, ['build', '--json']);
@@ -161,7 +163,7 @@ test('按配置构建多个规则文档目标，check 同时校验', async (t) =
   // 只配置 CLAUDE.md 时，rules 结构校验以它作为规则文档。
   await writeFile(
     join(root, 'uilo.config.json'),
-    JSON.stringify({ rules: { always: [], resident: [], outputs: ['CLAUDE.md'] } }),
+    JSON.stringify({ rules: { always: [], outputs: ['CLAUDE.md'] } }),
   );
   await rm(join(root, 'AGENTS.md'));
   const claudeOnly = run(root, ['build', '--json']);
@@ -174,7 +176,7 @@ test('非法 outputs 配置使构建和校验失败', async (t) => {
   const root = await makeProject(t, { build: false });
   await writeFile(
     join(root, 'uilo.config.json'),
-    JSON.stringify({ rules: { always: [], resident: [], outputs: ['OTHER.md'] } }),
+    JSON.stringify({ rules: { always: [], outputs: ['OTHER.md'] } }),
   );
   const built = run(root, ['build', '--json']);
   assert.equal(built.status, 1);
@@ -200,18 +202,31 @@ test('用法错误、未知选项与 facet 冲突返回退出码 2', async (t) =
   assert.match(unknownOption.stderr, /unknown option/);
 });
 
-test('旧命令兼容适配器输出弃用提示且 JSON 仍可解析', async (t) => {
+test('旧命令与旧兼容选项已移除', async (t) => {
   const root = await makeProject(t);
-  const result = run(root, ['validate', '--json']);
-  assert.equal(result.status, 0, result.stderr);
-  const document = parseJson(result);
-  assert.equal(document.command, 'check');
-  assert.deepEqual(document.facets, ['rules']);
-  assert.match(result.stderr, /deprecated/);
-
-  await appendFile(join(root, 'AGENTS.md'), '\n人工改动\n');
-  const legacyFix = run(root, ['fix', '--only', 'agents', '--json']);
-  assert.equal(legacyFix.status, 0, legacyFix.stderr);
-  assert.equal(parseJson(legacyFix).command, 'build');
-  assert.match(legacyFix.stderr, /`fix` is deprecated/);
+  const removedCommands = [
+    ['fix', '--only', 'agents'],
+    ['validate'],
+    ['check-rules'],
+    ['index', '--check'],
+    ['agents', '--write'],
+    ['check-i18n'],
+    ['check-sub-components'],
+  ];
+  for (const args of removedCommands) {
+    const result = run(root, args);
+    assert.equal(result.status, 2, args.join(' '));
+    assert.match(result.stderr, /^error: /);
+  }
+  const removedOptions = [
+    ['build', '--lenient'],
+    ['check', '--components', 'basic'],
+    ['build', '--no-local'],
+    ['check', '--state', 'tmp'],
+  ];
+  for (const args of removedOptions) {
+    const result = run(root, args);
+    assert.equal(result.status, 2, args.join(' '));
+    assert.match(result.stderr, /^error: /);
+  }
 });

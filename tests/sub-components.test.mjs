@@ -162,13 +162,13 @@ const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'cli.mjs'
 const runCli = (args, cwd) =>
   spawnSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8' });
 
-test('组件独立目录可直接运行 CLI 检查', async () => {
+test('组件独立目录可直接运行 check --only sub-components --root', async () => {
   await withTemp(async (root) => {
     await writeInner(root);
     await writeOuter(root);
     const component = join(root, 'packages/kit/packages/basic/outer');
-    const result = runCli(['check-sub-components', '--component', component], root);
-    assert.equal(result.status, 0);
+    const result = runCli(['check', '--only', 'sub-components', '--root', component], root);
+    assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Composite component check passed/);
   });
 });
@@ -178,7 +178,7 @@ test('组件独立目录缺实现时 CLI 失败', async () => {
     await writeInner(root);
     await writeOuter(root, { source: "import { UInner } from '@uilo/kit-inner';" });
     const component = join(root, 'packages/kit/packages/basic/outer');
-    const result = runCli(['check-sub-components', '--component', component], root);
+    const result = runCli(['check', '--only', 'sub-components', '--root', component], root);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /subComponents/);
   });
@@ -196,7 +196,6 @@ test('组件根目录执行 uilo-rules check 自动检查 subComponents', async 
     );
     await write(join(root, 'src/i18n/en-US.json'), '{}');
     await write(join(root, 'AGENTS.md'), '# 规则\n');
-    await write(join(root, 'docs/agents/AGENTS.md'), '# 规则\n');
     await mkdir(join(root, 'tests'), { recursive: true });
 
     const result = runCli(['check'], root);

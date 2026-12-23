@@ -1,6 +1,3 @@
-/** 规则文件作用域。 @en Rule file scope. */
-export type RuleScope = 'public' | 'project' | 'local';
-
 /** frontmatter 解析出的元数据。 @en Metadata parsed from frontmatter. */
 export interface FrontmatterMeta {
   /** Agent Skills 规范 name。 @en Agent Skills name. */
@@ -11,7 +8,7 @@ export interface FrontmatterMeta {
   license?: string;
   /** 兼容性说明。 @en Compatibility note. */
   compatibility?: string;
-  /** 规则扩展元数据。 @en Extended rule metadata. */
+  /** 扩展元数据。 @en Extended metadata. */
   metadata?: Record<string, unknown>;
   /** 其他字段。 @en Other fields. */
   [key: string]: unknown;
@@ -27,35 +24,111 @@ export interface ParsedFrontmatter {
   hash: string;
 }
 
-/** 规则条目摘要。 @en Rule entry summary. */
+/** 文档条目摘要。 @en Document entry summary. */
 export interface RuleEntry {
-  /** 规则 ID（相对规则目录、去掉 `.md`）。 @en Rule ID (relative to the rules directory without `.md`). */
+  /** 文档 ID（glob 通配符匹配的部分，去掉 `.md`）。 @en Document ID (wildcard part of the glob without `.md`). */
   id: string;
   /** Agent Skills name。 @en Agent Skills name. */
   name?: string;
-  /** 规则用途说明。 @en Rule description. */
+  /** 用途说明。 @en Description. */
   description?: string;
   /** 文件标题。 @en File title. */
   title: string;
-  /** 规则作用域。 @en Rule scope. */
-  scope: RuleScope;
   /** 相对仓库根目录的路径。 @en Path relative to the repository root. */
   path: string;
+  /** 文件绝对路径。 @en Absolute file path. */
+  absPath: string;
+  /** 所属 source 的 name。 @en Name of the owning source. */
+  source: string;
 }
 
-/** 收集规则选项。 @en Options for collecting rules. */
+/** 文档源配置。 @en Document source configuration. */
+export interface RuleSource {
+  /** 分组名，全局唯一。 @en Unique group name. */
+  name: string;
+  /** 可选的使用说明，省略时继承统一默认说明。 @en Optional usage guidance; inherits the shared default when omitted. */
+  desc?: string;
+  /** 仓库内相对或绝对 glob；多个 glob 需共享同一基准目录。 @en Repository-relative or absolute glob; multiple globs must share one base directory. */
+  glob: string | string[];
+  /** 排除 glob。 @en Exclusion globs. */
+  exclude?: string | string[];
+  /** 是否内联命中文件：`true` 全部内联，`string[]` 为 glob / 路径 / 文档 ID 选择器。 @en Inline matched files: `true` inlines all; `string[]` selects by glob, path or document ID. */
+  inline?: boolean | string[];
+  /** 是否允许缺失（默认源内置使用 true；显式源默认 false 且未匹配报错）。 @en Whether the source may match nothing (built-in defaults use true; explicit sources default false and fail when unmatched). */
+  optional?: boolean;
+}
+
+/** 规范化后的文档源配置。 @en Normalized document source configuration. */
+export interface NormalizedRuleSource {
+  /** 分组名。 @en Group name. */
+  name: string;
+  /** 可选使用说明。 @en Optional usage guidance. */
+  desc?: string;
+  /** 规范化后的仓库相对 glob 列表。 @en Normalized repository-relative globs. */
+  glob: string[];
+  /** 规范化后的排除 glob 列表。 @en Normalized exclusion globs. */
+  exclude: string[];
+  /** 内联配置：布尔值或选择器列表。 @en Inline setting: boolean or selector list. */
+  inline: boolean | string[];
+  /** 是否为默认可选源。 @en Whether this is an optional built-in source. */
+  optional?: boolean;
+}
+
+/** `uilo.config.*` 的 `rules` 段读取结果。 @en Result of reading the `rules` section of `uilo.config.*`. */
+export interface RulesConfigResult {
+  /** 必读规则选择器（文档 ID 或仓库内路径）。 @en Always-reading selectors (document ID or repository path). */
+  always: string[];
+  /** 构建输出的规则文档；省略时默认 `['AGENTS.md']`。 @en Rule documents to build; defaults to `['AGENTS.md']`. */
+  outputs: RuleDocumentTarget[];
+  /** 规范化后的文档源；省略配置时使用内置默认源。 @en Normalized document sources; built-in defaults when omitted. */
+  sources: NormalizedRuleSource[];
+  /** 配置加载或校验错误；成功为 null。 @en Config load or validation error; null on success. */
+  error: string | null;
+}
+
+/** 内联源命中的文件。 @en File matched by an inline source. */
+export interface InlineSourceFile {
+  /** 相对仓库根目录的路径。 @en Path relative to the repository root. */
+  path: string;
+  /** 文件绝对路径。 @en Absolute file path. */
+  absPath: string;
+  /** 文件正文。 @en File content. */
+  content: string;
+}
+
+/** 内联源结果块。 @en Inline source result block. */
+export interface InlineSourceBlock {
+  /** 分组名。 @en Group name. */
+  name: string;
+  /** 可选使用说明。 @en Optional usage guidance. */
+  desc?: string;
+  /** 命中文件（按路径排序）。 @en Matched files sorted by path. */
+  files: InlineSourceFile[];
+}
+
+/** 索引分组结果。 @en Index group result. */
+export interface RuleSourceGroup {
+  /** 分组名。 @en Group name. */
+  name: string;
+  /** 可选使用说明。 @en Optional usage guidance. */
+  desc?: string;
+  /** 统一绝对基准目录。 @en Unified absolute base directory. */
+  baseDir: string;
+  /** 按 ID / 路径排序的文档条目。 @en Entries sorted by ID / path. */
+  entries: RuleEntry[];
+}
+
+/** 收集文档源选项。 @en Options for collecting document sources. */
 export interface CollectRulesOptions {
   /** 索引缓存目录，默认 `.kilo/state`。 @en Index cache directory, defaults to `.kilo/state`. */
   stateDir?: string;
-  /** 是否包含 `docs/agents.local` 本地规则，默认 true。 @en Whether to include local rules under `docs/agents.local`, defaults to true. */
-  includeLocal?: boolean;
-  /** 是否读写索缓存，默认 true。 @en Whether to read and write the index cache, defaults to true. */
+  /** 是否读写索引缓存，默认 true。 @en Whether to read and write the index cache, defaults to true. */
   useCache?: boolean;
 }
 
 /** 收集规则结果。 @en Rule collection result. */
 export interface CollectRulesResult {
-  /** 已解析规则。 @en Parsed rules. */
+  /** 已解析的索引文档。 @en Parsed indexed documents. */
   rules: RuleEntry[];
   /** 缺少 frontmatter 的文件。 @en Files missing frontmatter. */
   missing: string[];
@@ -68,77 +141,33 @@ export interface CollectRulesResult {
   };
 }
 
+/** 收集文档源结果。 @en Document source collection result. */
+export interface CollectRuleSourcesResult {
+  /** 规范化配置。 @en Normalized config. */
+  config: RulesConfigResult;
+  /** 索引分组（配置顺序）。 @en Index groups in configured order. */
+  groups: RuleSourceGroup[];
+  /** 内联正文块（配置顺序）。 @en Inline blocks in configured order. */
+  inlineBlocks: InlineSourceBlock[];
+  /** 全部索引文档（分组顺序）。 @en All indexed entries in group order. */
+  entries: RuleEntry[];
+  /** `always` 解析出的文档（配置顺序，去重）。 @en Resolved always entries in config order, deduplicated. */
+  alwaysEntries: RuleEntry[];
+  /** 缺少 frontmatter 的文件。 @en Files missing frontmatter. */
+  missing: string[];
+  /** 配置、glob、匹配与元数据错误。 @en Config, glob, match and metadata errors. */
+  errors: string[];
+  /** 解析统计。 @en Parse statistics. */
+  stats: {
+    /** 本次新解析文件数。 @en Files parsed in this run. */
+    parsedFiles: number;
+    /** 扫描文件总数。 @en Total files scanned. */
+    totalFiles: number;
+  };
+}
+
 /** 规则文档输出目标。 @en Supported rule document output targets. */
 export type RuleDocumentTarget = 'AGENTS.md' | 'CLAUDE.md';
-
-/** 规则 Skill 分组配置。 @en Rule skill group configuration. */
-export interface RuleSkillGroup {
-  /** 分组名。 @en Group name. */
-  name: string;
-  /** 仓库根相对正向 glob；命中目录时读取该目录根 SKILL.md。 @en Root-relative positive glob; directory matches read the directory's root SKILL.md. */
-  glob: string;
-  /** 仓库根相对排除 glob。 @en Root-relative exclusion globs. */
-  exclude?: string | string[];
-}
-
-/** Skill 配置项：分组对象或 glob 字符串简写。 @en Skill config item: group object or glob shorthand. */
-export type RuleSkillSource = RuleSkillGroup | string;
-
-/** 规范化后的 Skill 分组配置。 @en Normalized skill group configuration. */
-export interface NormalizedSkillGroup {
-  /** 分组名。 @en Group name. */
-  name: string;
-  /** 规范化后的仓库根相对正向 glob。 @en Normalized root-relative positive glob. */
-  glob: string;
-  /** 规范化后的仓库根相对排除 glob 列表。 @en Normalized root-relative exclusion globs. */
-  exclude: string[];
-}
-
-/** `uilo.config.*` 的 `rules` 段读取结果（兼容旧 `rules.config.*`）。 @en Result of reading the `rules` section of `uilo.config.*` (with legacy `rules.config.*` fallback). */
-export interface RulesConfigResult {
-  /** always 规则 ID。 @en always rule IDs. */
-  always: string[];
-  /** resident 规则 ID。 @en resident rule IDs. */
-  resident: string[];
-  /** 构建输出的规则文档；省略时默认 `['AGENTS.md']`。 @en Rule documents to build; defaults to `['AGENTS.md']`. */
-  outputs: RuleDocumentTarget[];
-  /** 规范化后的 Skill glob 分组。 @en Normalized skill glob groups. */
-  skills: NormalizedSkillGroup[];
-  /** 配置加载或校验错误；成功为 null。 @en Config load or validation error; null on success. */
-  error: string | null;
-}
-
-/** 单个 Skill 条目摘要。 @en Single skill entry summary. */
-export interface SkillEntry {
-  /** Agent Skills name。 @en Agent Skills name. */
-  name?: string;
-  /** 触发说明。 @en Trigger description. */
-  description?: string;
-  /** 相对仓库根目录的 SKILL.md 路径。 @en SKILL.md path relative to the repository root. */
-  path: string;
-  /** 相对所属分组基准目录的 SKILL.md 入口。 @en SKILL.md entry relative to the group base directory. */
-  entry: string;
-}
-
-/** Skill glob 分组结果。 @en Skill glob group result. */
-export interface SkillGroup {
-  /** 分组名。 @en Group name. */
-  name: string;
-  /** 规范化 glob。 @en Normalized glob. */
-  glob: string;
-  /** 统一绝对基准目录。 @en Unified absolute base directory. */
-  baseDir: string;
-  /** 按 name / 路径稳定排序的 Skill。 @en Skills sorted by name / path. */
-  skills: SkillEntry[];
-}
-
-/** Skill 收集结果。 @en Skill collection result. */
-export interface CollectSkillsResult {
-  /** 按配置顺序返回的有效分组。 @en Valid groups in configured order. */
-  groups: SkillGroup[];
-  /** 配置、glob 匹配与元数据校验错误。 @en Config, glob match and metadata validation errors. */
-  errors: string[];
-}
 
 /** 规则文档构建选项。 @en Options for building rule documents. */
 export interface BuildRuleDocumentsOptions {
@@ -158,56 +187,51 @@ export interface RuleDocumentChange {
   action: 'write' | 'update';
 }
 
-/** 支持的规则文档文件名。 @en Supported rule document file names. */
-export declare const RULE_DOCUMENT_FILES: readonly RuleDocumentTarget[];
-
-/** 校验规则选项。 @en Options for validating rules. */
-export interface ValidateRulesOptions {
-  /** 索引缓存目录，默认 `.kilo/state`。 @en Index cache directory, defaults to `.kilo/state`. */
-  stateDir?: string;
-  /** 是否包含本地规则，默认 true。 @en Whether to include local rules, defaults to true. */
-  includeLocal?: boolean;
-}
-
 /** 校验规则结果。 @en Rule validation result. */
 export interface ValidateRulesResult {
   /** 校验错误列表。 @en Validation errors. */
   errors: string[];
-  /** 已收集规则。 @en Collected rules. */
+  /** 已收集文档。 @en Collected entries. */
   rules: RuleEntry[];
 }
 
 /** 生成规则文档选项。 @en Options for composing rule documents. */
 export interface ComposeAgentsOptions {
-  /** 是否包含按需规则索引与 Skill 索引，默认 true。 @en Whether to include on-demand rule and skill indexes, defaults to true. */
+  /** 是否包含按需索引，默认 true。 @en Whether to include the on-demand index, defaults to true. */
   withIndex?: boolean;
 }
 
 /** 内置规则主题目录名。 @en Built-in rule theme directory names. */
 export declare const RULE_THEME_NAMES: readonly string[];
 
+/** 支持的规则文档文件名。 @en Supported rule document file names. */
+export declare const RULE_DOCUMENT_FILES: readonly RuleDocumentTarget[];
+
 /**
  * 解析 `---` frontmatter；缺失时返回 null。
  * @en Parse `---` frontmatter; return null when absent.
- * @param text 文件全文。 @paramEn text Full file text.
- * @returns 解析结果或 null。 @returnsEn Parsed result or null.
  */
 export declare function parseFrontmatter(text: string): ParsedFrontmatter | null;
 
 /**
  * 判断目录是否为规则源仓库（`package.json` name 为 agent-rules）。
  * @en Check whether the directory is the rules source repository.
- * @param root 仓库根目录。 @paramEn root Repository root.
- * @returns 是否为规则源仓库。 @returnsEn Whether it is the rules source repo.
  */
 export declare function isRulesRepo(root: string): boolean;
 
 /**
- * 扫描 public / project / local 三层规则并读取 frontmatter。
- * @en Scan public / project / local rule layers and read frontmatter.
- * @param root 仓库根目录。 @paramEn root Repository root.
- * @param options 收集选项。 @paramEn options Collection options.
- * @returns 规则、缺失文件与统计。 @returnsEn Rules, missing files and stats.
+ * 扫描配置的 sources；返回分组、内联块、条目、always 解析结果与错误。
+ * @en Scan configured sources and return groups, inline blocks, entries, resolved always entries and errors.
+ */
+export declare function collectRuleSources(
+  root: string,
+  config?: Partial<RulesConfigResult> | Record<string, unknown>,
+  options?: CollectRulesOptions,
+): CollectRuleSourcesResult;
+
+/**
+ * 扫描配置的索引文档（不含 inline 源正文）。
+ * @en Scan indexed documents from configured sources (excluding inline source bodies).
  */
 export declare function collectRules(
   root: string,
@@ -215,103 +239,62 @@ export declare function collectRules(
 ): CollectRulesResult;
 
 /**
- * 按 `uilo.config.ts > .mjs > .js > .json` 读取并规范化 `rules` 段，兼容旧 `rules.config.*`。
- * @en Read and normalize the `rules` section from `uilo.config.ts > .mjs > .js > .json`, with legacy `rules.config.*` fallback.
- * @param root 仓库根目录。 @paramEn root Repository root.
- * @returns 规范化配置与加载错误。 @returnsEn Normalized config and load error.
+ * 按 `uilo.config.ts > .mjs > .js > .json` 读取并规范化 `rules` 段。
+ * @en Read and normalize the `rules` section from `uilo.config.ts > .mjs > .js > .json`.
  */
 export declare function readRulesConfig(root: string): RulesConfigResult;
 
 /**
- * 校验 frontmatter 规范、重复 id/name、规则配置与规则文档体积上限。
- * @en Validate frontmatter rules, duplicate ids/names, config and rule document size limit.
- * @param root 仓库根目录。 @paramEn root Repository root.
- * @param options 校验选项。 @paramEn options Validation options.
- * @returns 错误列表与规则。 @returnsEn Errors and collected rules.
+ * 校验配置、sources、frontmatter、重复与正文体积。
+ * @en Validate config, sources, frontmatter, duplicates and body size.
  */
-export declare function validateRules(
-  root: string,
-  options?: ValidateRulesOptions,
-): ValidateRulesResult;
+export declare function validateRules(root: string): ValidateRulesResult;
 
 /**
- * 生成规则文档全文（必读门禁、项目规则、常驻正文、本地规则与按需索引）。
- * @en Compose rule document content: gate, project rules, resident rules, local rules and on-demand index.
- * @param root 仓库根目录。 @paramEn root Repository root.
- * @param rules 已收集规则。 @paramEn rules Collected rules.
- * @param config 规范化配置。 @paramEn config Normalized config.
- * @param options 生成选项。 @paramEn options Composition options.
- * @returns Markdown 全文。 @returnsEn Composed Markdown text.
+ * 生成规则文档全文（必读门禁、inline 源正文与按需索引）。
+ * @en Compose rule document content: gate, inline source bodies and on-demand index.
  */
 export declare function composeAgents(
   root: string,
   rules: RuleEntry[],
-  config: RulesConfigResult,
+  config: RulesConfigResult | Record<string, unknown>,
   options?: ComposeAgentsOptions,
 ): string;
 
 /**
  * 计算规则文档不含按需索引时的字节数。
  * @en Compute rule document byte size without the on-demand index.
- * @param root 仓库根目录。 @paramEn root Repository root.
- * @param rules 已收集规则。 @paramEn rules Collected rules.
- * @param config 规范化配置。 @paramEn config Normalized config.
- * @returns UTF-8 字节数。 @returnsEn UTF-8 byte size.
  */
 export declare function agentsBodyBytes(
   root: string,
   rules: RuleEntry[],
-  config: RulesConfigResult,
+  config: RulesConfigResult | Record<string, unknown>,
 ): number;
 
 /**
  * 读取配置的规则文档输出目标；未配置时回退 `AGENTS.md`。
  * @en Get configured rule document outputs, falling back to `AGENTS.md`.
- * @param config 规范化配置。 @paramEn config Normalized config.
- * @returns 输出文件名列表。 @returnsEn Output file names.
  */
 export declare function ruleOutputFiles(config: RulesConfigResult): RuleDocumentTarget[];
 
 /**
- * 按配置的 glob 分组收集已有 SKILL.md 元数据与统一绝对基准目录（不复制、不内联）。
- * @en Collect existing SKILL.md metadata and unified absolute base directories by configured glob groups (no copying or inlining).
- * @param root 仓库根目录。 @paramEn root Repository root.
- * @param config 规则配置。 @paramEn config Rules config.
- * @returns 分组结果与校验错误。 @returnsEn Grouped results and validation errors.
- */
-export declare function collectSkills(
-  root: string,
-  config?: Partial<RulesConfigResult>,
-): CollectSkillsResult;
-
-/**
  * 按配置构建规则文档（AGENTS.md / CLAUDE.md），原子写入变化文件。
  * @en Build rule documents (AGENTS.md / CLAUDE.md) from config and atomically write changed files.
- * @param root 仓库根目录。 @paramEn root Repository root.
- * @param rules 已收集规则。 @paramEn rules Collected rules.
- * @param config 规范化配置。 @paramEn config Normalized config.
- * @param options 构建选项。 @paramEn options Build options.
- * @returns 变化文件列表；dry-run 时不写盘。 @returnsEn Changed files; no writes in dry-run.
  */
 export declare function buildRuleDocuments(
   root: string,
   rules: RuleEntry[],
-  config: RulesConfigResult,
+  config: RulesConfigResult | Record<string, unknown>,
   options?: BuildRuleDocumentsOptions,
 ): RuleDocumentChange[];
 
 /**
  * 原子写入 AGENTS.md 索引文件并返回目标路径。
  * @en Atomically write the AGENTS.md index file and return the target path.
- * @param root 仓库根目录。 @paramEn root Repository root.
- * @param rules 已收集规则。 @paramEn rules Collected rules.
- * @param config 规范化配置。 @paramEn config Normalized config.
- * @param file 目标文件，默认 `AGENTS.md`。 @paramEn file Target file, defaults to `AGENTS.md`.
- * @returns 目标文件绝对路径。 @returnsEn Absolute target file path.
  */
 export declare function writeAgentsIndex(
   root: string,
   rules: RuleEntry[],
-  config: RulesConfigResult,
+  config: RulesConfigResult | Record<string, unknown>,
   file?: string,
 ): string;

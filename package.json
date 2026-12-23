@@ -44,6 +44,19 @@
     "type": "git",
     "url": "git+https://github.com/UiloOrg/cli-rules.git"
   },
+  "homepage": "https://uiloorg.github.io/cli/cli/cli-rules",
+  "bugs": {
+    "url": "https://github.com/UiloOrg/cli-rules/issues"
+  },
+  "license": "UNLICENSED",
+  "keywords": [
+    "uilo",
+    "rules",
+    "agents.md",
+    "claude.md",
+    "documentation",
+    "cli"
+  ],
   "publishConfig": {
     "access": "restricted"
   },

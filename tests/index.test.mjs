@@ -18,8 +18,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const cli = path.join(here, '..', 'src', 'cli.mjs');
 const CORE_RULE = 'core/规则体系';
 const RELEASE_RULE = 'release/发布规则';
-const PROJECT_RULE = 'project/项目规则';
-const CONFIG_FILE = 'rules.config.json';
+const CONFIG_FILE = 'uilo.config.json';
 
 const front = ({ name, description }) => `---\nname: ${name}\ndescription: ${description}\n---\n\n`;
 
@@ -31,14 +30,18 @@ const write = (root, rel, content) => {
   fs.writeFileSync(file, content);
 };
 
-const makeRunner = (root, state) => (args) =>
-  spawnSync(process.execPath, [cli, ...args, '--root', root, '--state', state], {
+const makeRunner = (root) => (args) =>
+  spawnSync(process.execPath, [cli, ...args, '--root', root], {
     encoding: 'utf8',
   });
 
 const makeProject = () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uilo-rules-'));
-  write(root, 'AGENTS.md', '# 项目规则\n');
+  write(
+    root,
+    'AGENTS.md',
+    '# 项目规则\n\nGitHub 远端操作现取 `TOK=$(security find-generic-password -s uilo-github-mcp -w)`。\n',
+  );
   write(
     root,
     'docs/agents/core/规则体系.md',
@@ -71,7 +74,7 @@ test('readRulesConfig 默认 outputs 为 AGENTS.md 并校验 outputs', () => {
     write(
       root,
       'uilo.config.json',
-      JSON.stringify({ rules: { always: [], resident: [], outputs: ['CLAUDE.md'] } }),
+      JSON.stringify({ rules: { always: [], outputs: ['CLAUDE.md'] } }),
     );
     const config = readRulesConfig(root);
     assert.equal(config.error, null);
@@ -80,7 +83,7 @@ test('readRulesConfig 默认 outputs 为 AGENTS.md 并校验 outputs', () => {
     write(
       root,
       'uilo.config.json',
-      JSON.stringify({ rules: { always: [], resident: [], outputs: ['OTHER.md'] } }),
+      JSON.stringify({ rules: { always: [], outputs: ['OTHER.md'] } }),
     );
     assert.match(readRulesConfig(root).error, /outputs 只支持/);
   } finally {
@@ -99,7 +102,7 @@ test('collectRules 扫描三层并排除 README/AGENTS', () => {
     });
     assert.deepEqual(
       rules.map((item) => item.id).sort(),
-      [CORE_RULE, PROJECT_RULE, RELEASE_RULE].sort(),
+      [CORE_RULE, '项目规则', RELEASE_RULE].sort(),
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -120,8 +123,8 @@ test('validateRules 发现缺失、非法 name、重复；未挂载的 always �
       '---\nname: rule-core\ndescription: "重复"\n---\n\n# 重复\n',
     );
     write(root, 'docs/agents/core/无头.md', '# 无头\n');
-    write(root, CONFIG_FILE, JSON.stringify({ always: ['missing/规则'] }));
-    const { errors } = validateRules(root, { stateDir: path.join(root, '.state') });
+    write(root, CONFIG_FILE, JSON.stringify({ rules: { always: ['missing/规则'] } }));
+    const { errors } = validateRules(root);
     assert.ok(errors.some((error) => error.includes('name 必须是小写 kebab-case')));
     assert.ok(errors.some((error) => error.includes('name 重复')));
     assert.ok(errors.some((error) => error.includes('缺少 frontmatter')));
@@ -134,21 +137,20 @@ test('validateRules 发现缺失、非法 name、重复；未挂载的 always �
 test('索引含必读门禁与分组按需', () => {
   const root = makeProject();
   try {
-    write(root, CONFIG_FILE, JSON.stringify({ always: [RELEASE_RULE] }));
+    write(root, CONFIG_FILE, JSON.stringify({ rules: { always: [RELEASE_RULE] } }));
     const { rules } = collectRules(root, {
       stateDir: path.join(root, '.state'),
       useCache: false,
     });
-    const agents = composeAgents(root, rules, { always: ['release/发布规则'], resident: [] });
+    const agents = composeAgents(root, rules, { always: ['release/发布规则'] });
     assert.match(agents, /^> 生成物：/);
     assert.doesNotMatch(agents, /RULES-INDEX/);
     assert.doesNotMatch(agents, /rules:plan|rules:mark|rules:ensure/);
     assert.match(agents, /# 必读门禁（强制，先于一切操作）/);
     assert.match(agents, /违反视为任务未完成/);
-    assert.match(agents, /> 基准目录：`[^`]+`/);
-    assert.match(agents, /`docs\/agents\/release\/发布规则\.md` — 启动必读全文。/);
+    assert.match(agents, /`[^`]*docs\/agents\/release\/发布规则\.md` — 启动必读全文。/);
     assert.doesNotMatch(agents, /core\/规则体系\.md` — 启动必读全文/);
-    assert.ok(agents.indexOf('# 必读门禁') < agents.indexOf('## 规则索引'));
+    assert.ok(agents.indexOf('# 必读门禁') < agents.indexOf('## 按需索引'));
     assert.match(agents, /### 公共规则[\s\S]*- `core\/规则体系` — 开始需求时读取/);
     assert.match(agents, /### 项目规则[\s\S]*- `项目规则` — 项目特定规则/);
     assert.doesNotMatch(agents, /### 公共规则[\s\S]*release\/发布规则/);
@@ -166,10 +168,10 @@ test('必读规则只在门禁列出，不再进入按需', () => {
       stateDir: path.join(root, '.state'),
       useCache: false,
     });
-    const agents = composeAgents(root, rules, { always: [RELEASE_RULE], resident: [] });
+    const agents = composeAgents(root, rules, { always: [RELEASE_RULE] });
     assert.match(agents, /^> 生成物：/);
     assert.match(agents, /# 必读门禁（强制，先于一切操作）/);
-    assert.match(agents, /`docs\/agents\/release\/发布规则\.md` — 启动必读全文。/);
+    assert.match(agents, /`[^`]*docs\/agents\/release\/发布规则\.md` — 启动必读全文。/);
     assert.doesNotMatch(agents, /### 必读/);
     assert.doesNotMatch(agents, /## 强制读取/);
   } finally {
@@ -193,24 +195,25 @@ test('缓存只解析变化文件', () => {
   }
 });
 
-test('CLI：validate 与 index --write/--check', () => {
+test('CLI：build 与 check --only 读写分离', () => {
   const root = makeProject();
   write(
     root,
     'docs/agents/core/函数拆分规范.md',
     rule({ name: '"rule-split"', description: '"拆分函数时读取"' }, '# 函数拆分规范\n'),
   );
-  const state = path.join(root, '.cli-state');
-  const run = makeRunner(root, state);
+  const run = makeRunner(root);
   try {
-    assert.equal(run(['index', '--write']).status, 0);
-    assert.equal(run(['validate']).status, 0);
-    assert.equal(run(['index', '--check']).status, 0);
+    assert.equal(run(['check', '--only', 'rules']).status, 0);
+    assert.equal(run(['build']).status, 0);
+    assert.equal(run(['check', '--only', 'agents']).status, 0);
 
     fs.appendFileSync(path.join(root, 'AGENTS.md'), '\n人工改动\n');
-    const stale = run(['index', '--check']);
+    const stale = run(['check', '--only', 'agents']);
     assert.equal(stale.status, 1);
     assert.match(stale.stderr, /output differs from rule sources/);
+    assert.equal(run(['build']).status, 0);
+    assert.equal(run(['check', '--only', 'agents']).status, 0);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

@@ -4,8 +4,7 @@ import path from 'node:path';
 import { discoverRuleRoots, runAgents } from './agents.mjs';
 import { checkI18n } from './i18n.mjs';
 import {
-  collectRules,
-  collectSkills,
+  collectRuleSources,
   composeAgents,
   readRulesConfig,
   ruleOutputFiles,
@@ -102,12 +101,9 @@ const splitCategories = (raw) =>
     .map((item) => item.trim())
     .filter(Boolean);
 
-const checkRulesFacet = ({ root, options }) => {
+const checkRulesFacet = ({ root }) => {
   const diagnostics = [];
-  const validation = validateRules(root, {
-    stateDir: options.state,
-    includeLocal: !options.noLocal,
-  });
+  const validation = validateRules(root);
   diagnostics.push(...toDiagnostics('rules/validation', 'error', validation.errors));
   const { failures, warnings } = runRulesCheck({ root });
   diagnostics.push(...toDiagnostics('rules/structure', 'error', failures));
@@ -115,26 +111,21 @@ const checkRulesFacet = ({ root, options }) => {
   return { diagnostics };
 };
 
-const checkRootAgents = ({ root, options, translate }) => {
+const checkRootAgents = ({ root, translate }) => {
   const diagnostics = [];
-  const { rules } = collectRules(root, {
-    stateDir: options.state,
-    includeLocal: false,
-    useCache: false,
-  });
   const config = readRulesConfig(root);
   if (config.error) {
     diagnostics.push(createDiagnostic('agents/config', 'error', config.error));
     return diagnostics;
   }
-  const skillResult = collectSkills(root, config);
-  if (skillResult.errors.length > 0) {
+  const scan = collectRuleSources(root, config, { useCache: false });
+  if (scan.errors.length > 0) {
     diagnostics.push(
-      ...skillResult.errors.map((message) => createDiagnostic('agents/skills', 'error', message)),
+      ...scan.errors.map((message) => createDiagnostic('agents/sources', 'error', message)),
     );
     return diagnostics;
   }
-  const expected = composeAgents(root, rules, config);
+  const expected = composeAgents(root, scan.entries, config);
   for (const file of ruleOutputFiles(config)) {
     const target = path.resolve(root, file);
     const rel = path.relative(root, target).split(path.sep).join('/') || file;
@@ -157,14 +148,13 @@ const checkRootAgents = ({ root, options, translate }) => {
 };
 
 const checkAgentsFacet = ({ root, options, translate }) => {
-  const diagnostics = checkRootAgents({ root, options, translate });
+  const diagnostics = checkRootAgents({ root, translate });
   if (!options.workspace || discoverRuleRoots(root).length === 0) {
     return { diagnostics };
   }
   const { failures, warnings } = runAgents({
     root,
     mode: 'check',
-    lenient: Boolean(options.lenient),
     skipRoot: true,
   });
   diagnostics.push(...toDiagnostics('agents/workspace', 'error', failures));
@@ -233,9 +223,9 @@ const checkComponentsFacet = ({ root, options }) => {
   return { diagnostics };
 };
 
-const checkI18nFacet = ({ root, options }) => {
+const checkI18nFacet = ({ root }) => {
   const failures = [];
-  const component = Boolean(options.forceComponent) || isComponentDir(root);
+  const component = isComponentDir(root);
   const count = checkI18n({
     root,
     component,
@@ -247,9 +237,9 @@ const checkI18nFacet = ({ root, options }) => {
   };
 };
 
-const checkSubComponentsFacet = ({ root, options }) => {
+const checkSubComponentsFacet = ({ root }) => {
   const failures = [];
-  const component = Boolean(options.forceComponent) || isComponentDir(root);
+  const component = isComponentDir(root);
   const count = checkSubComponents({
     root,
     component,
@@ -302,7 +292,6 @@ export const runBuild = ({ root, options = {} }) => {
     root,
     mode: 'write',
     dryRun: Boolean(options.dryRun),
-    lenient: Boolean(options.lenient),
     workspace: Boolean(options.workspace),
     validate: false,
   });

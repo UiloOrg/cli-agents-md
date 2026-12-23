@@ -2,12 +2,12 @@
 
 [English](https://github.com/UiloOrg/cli-rules/blob/main/README.md) | 简体中文
 
-按配置构建 AGENTS.md / CLAUDE.md 规则文档（分组规则索引、可选 skills glob 分组 Skill 索引与本地绝对基准目录），并提供规则与组件结构校验。
+按配置的通用文档源构建 AGENTS.md / CLAUDE.md 规则文档（inline 正文、必读门禁、按组按需索引与绝对基准目录），并提供规则与组件结构校验。
 
-**何时使用**：生成规则文档、接入已有 skills 目录、同步子仓索引，或在提交前 / CI 中检查规范时使用。
+**何时使用**：生成规则文档、接入已有 Skill 或其他文档目录、同步子仓索引，或在提交前 / CI 中检查规范时使用。
 
 - 分类：命令行
-- 起始版本：0.3.0
+- 起始版本：0.4.0
 - 仓库：[UiloOrg/cli-rules](https://github.com/UiloOrg/cli-rules)
 - 文档：[uiloorg.github.io/cli/zh-CN/cli/cli-rules](https://uiloorg.github.io/cli/zh-CN/cli/cli-rules)
 
@@ -17,48 +17,42 @@
 pnpm add @uilo/cli-rules
 ```
 
-## 命令
-
-### `uilo-rules`
-
-Uilo 规则文档构建器与校验 CLI
-
-**用法**：`uilo-rules [command] [options]`
-
-| 选项         | 类型    | 默认值  | 说明               |
-| ------------ | ------- | ------- | ------------------ |
-| `--root`     | string  | —       | 目标仓库或组件目录 |
-| `--lang`     | string  | `en-US` | 输出语言           |
-| `--json`     | boolean | —       | 结构化输出         |
-| `--no-color` | boolean | —       | 禁用 ANSI 颜色     |
-| `--no-local` | boolean | —       | 排除本地规则       |
-
-### `build`
-
-按配置构建规则文档（AGENTS.md / CLAUDE.md，默认）
-
-**用法**：`uilo-rules build [options]`
-
-| 选项          | 类型    | 默认值 | 说明                                 |
-| ------------- | ------- | ------ | ------------------------------------ |
-| `--dry-run`   | boolean | —      | 只展示不写盘                         |
-| `--workspace` | boolean | —      | 把工作区内的嵌套规则仓纳入构建或校验 |
-
-### `check`
-
-只读校验规则文档、规则与组件结构（CI 门禁）
-
-**用法**：`uilo-rules check [options]`
-
-| 选项           | 类型    | 默认值 | 说明                                 |
-| -------------- | ------- | ------ | ------------------------------------ |
-| `--only`       | string  | —      | 只运行指定 facet（逗号分隔）         |
-| `--skip`       | string  | —      | 跳过指定 facet（逗号分隔）           |
-| `--categories` | string  | —      | 组件分类目录列表（逗号分隔）         |
-| `--strict`     | boolean | —      | 把 warning 提升为失败                |
-| `--workspace`  | boolean | —      | 把工作区内的嵌套规则仓纳入构建或校验 |
-
 默认命令为 `build`：`uilo-rules` 无子命令等价于 `uilo-rules build`。`check` 只有显式调用时才执行校验，不会修改生成物。
+
+## 何时使用
+
+- 把仓库里的 Markdown（规则、Skill、说明）按需暴露给编码代理，并生成 / 校验 `AGENTS.md`、`CLAUDE.md`。
+- 在 monorepo 中同步嵌套规则仓，并在提交前或 CI 中检查规则文档与组件结构。
+- **不用于**把规则分发到各代理的原生目录（`.cursor/rules`、`.claude/skills` 等），也不管理 MCP、命令、hooks 或 import/convert；这类多工具同步由 rulesync、Ruler 等工具负责。本工具可与它们互补：先把文档收拢为统一源并生成标准入口文档，再交给分发工具或直接使用。
+
+## 核心优势
+
+- **一个字段统一所有文档源**：`rules.sources` 不区分规则、Skill 或其他 Markdown；`name` 分组、`desc?` 指导代理使用、`glob` / `exclude?` 控制范围、`inline?` 控制内联或进入索引。
+- **零配置即可使用**：省略 `sources` 使用内置默认源（项目说明、公共规则、项目规则、本地说明、本地规则）；默认源缺失不报错，本机内容仅在本地存在时自动包含。
+- **按需读取，节省上下文**：文档 ID 取 `glob` 通配符路径段；每组只声明一次绝对基准目录，条目只写 `id — description`；按需索引不计入 16KB 正文限制。
+- **配置可移植，产物含绝对路径**：配置与规则源推荐仓库相对路径；gitignored 的 `AGENTS.md` / `CLAUDE.md` 输出绝对路径，不把机器路径写回源或配置。
+- **三级读取职责**：`always` 生成顶部必读门禁；`inline`（`true` 或选择器数组）直接输出正文；其余进入按需索引。
+- **集中预检、可复现**：配置、扫描、frontmatter、重复/冲突、基准目录、越界、未匹配与 16KB 体积在 `build` 预检与 `check` 中报错；原子写入、幂等，`check` 只读。
+
+## 三种读取层级与上下文行为
+
+三种层级不仅决定生成方式，也决定文档进入 agent 上下文的时机与存活时间：
+
+| 层级             | 生成位置                                   | 进入上下文的方式                                             | 压缩与保留                                                  | 适用内容                                     |
+| ---------------- | ------------------------------------------ | ------------------------------------------------------------ | ----------------------------------------------------------- | -------------------------------------------- |
+| 内联（`inline`） | 直接写入 `AGENTS.md` / `CLAUDE.md` 正文    | 随入口规则文档进入系统提示/高优先级上下文                    | **优先级最高**；在多数 agent 中不会被普通的上下文压缩裁剪掉 | 必须始终生效的短规则、项目说明、关键红线     |
+| 必读（`always`） | 顶部必读门禁 + 绝对文件路径                | agent 按门禁使用普通文件读取工具读取，作为工具结果进入上下文 | 会参与上下文压缩，可能在长会话中被摘要或裁剪                | 操作前必读、但不必常驻上下文的规则体系与流程 |
+| 按需（索引）     | 分组索引 `id — description` + 绝对基准目录 | agent 根据 `description` 判断与当前任务相关后才读取          | 未命中不读取；命中后同样作为工具结果，可能被压缩            | 大量组件、领域规则与参考资料                 |
+
+因此：最关键、必须持续生效的约束放 `inline`；需要 agent 主动读取但不必常驻的规则放 `always`；体积大、按任务筛选的文档保持索引并按需读取。正文总量 16KB 限制针对内联正文、必读门禁与构建说明，不包含按需索引。
+
+## 设计思路
+
+- **统一模型优先**：所有文档共用 `sources` 扫描、frontmatter、ID、索引与校验流程，不为规则、Skill、说明文件维护多套分支。
+- **默认开箱即用，显式即全量**：不写 `sources` 使用默认源；显式 `sources` 完整接管，不做隐式合并；修改默认用 `composeConfig(defaultRules, ...)` 与 `ops` / `customize` 表达。
+- **可预测的上下文预算**：ID 只保留通配符路径段，每组基准目录只写一次；必读与 inline 正文受 16KB 上限约束，大文档留给按需索引。
+- **稳定标准输出**：只生成 `AGENTS.md` / `CLAUDE.md`，不跟随各工具私有格式扩散；需要原生分发时与 rulesync / Ruler 组合。
+- **错误前置与幂等**：所有配置与扫描问题在写盘前失败；`build` 原子写入且重复执行无变化，`check` 不修改任何文件。
 
 ## 快速开始
 
@@ -77,18 +71,20 @@ pnpm exec uilo-rules check
 
 ## 最小可运行项目
 
-规则扫描依赖 `docs/agents` 目录与 frontmatter，建议的最小布局：
+默认文档源约定布局：
 
 ```text
 project/
 ├── package.json
 ├── uilo.config.ts
-├── AGENTS.project.md
+├── AGENTS.project.md            # 默认 inline 源：原样内联
+├── AGENTS.local.md              # 可选默认 inline 源（本机）
 ├── AGENTS.md                    # 由 uilo-rules build 生成（默认输出）
 ├── CLAUDE.md                    # 可选：配置 outputs 后生成
-└── docs/agents/
-    ├── AGENTS.md
-    └── core/规则体系.md
+├── docs/agents/
+│   └── core/规则体系.md
+├── docs/agents.project/         # 可选：项目独立规则
+└── docs/agents.local/           # 可选：本机规则
 ```
 
 ```ts
@@ -99,7 +95,6 @@ import { defineRulesConfig } from '@uilo/config/rules';
 export default defineUiloConfig({
   rules: defineRulesConfig({
     always: ['core/规则体系'],
-    resident: [],
     outputs: ['AGENTS.md', 'CLAUDE.md'],
   }),
 });
@@ -116,58 +111,153 @@ description: 在任何操作前读取的规则体系说明。
 正文内容。
 ```
 
-`AGENTS.project.md` 写项目差异；`AGENTS.local.md`、`docs/agents.local/` 为本机内容（默认参与生成，可用 `--no-local` 排除）。生成的规则文档勿手改。
+`AGENTS.project.md` 写项目差异；`AGENTS.local.md`、`docs/agents.local/` 为本机内容，不提交。生成的规则文档勿手改。
 
 ## 规则配置
 
-在仓库根按 `uilo.config.ts` > `uilo.config.mjs` > `uilo.config.js` > `uilo.config.json` 顺序读取第一个存在的文件的 `rules` 段，不向父目录搜索；都缺失时视为空配置。旧 `rules.config.*` 仅保留迁移期兜底读取并给出弃用告警，不要再新建：
+在仓库根按 `uilo.config.ts` > `uilo.config.mjs` > `uilo.config.js` > `uilo.config.json` 顺序读取第一个存在的文件的 `rules` 段，不向父目录搜索；都缺失时视为空配置：
 
-| 字段       | 说明                                                                                                                       |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `always`   | 始终加载的规则项；生成“必读门禁”，仅在门禁列出，不再进入按需索引                                                           |
-| `resident` | 常驻规则项；正文内联进规则文档；与 `always` 重叠会被校验拦截                                                               |
-| `outputs`  | 构建输出的规则文档，仅支持 `AGENTS.md` / `CLAUDE.md`；省略默认 `['AGENTS.md']`，非法、空数组或重复会校验失败               |
-| `skills`   | 可选附加扩展：Skill glob 分组数组，每项 `{ name, glob, exclude? }` 或 glob 字符串简写；一个 glob 一个组，只生成 Skill 索引 |
-| `error`    | 读取结果中的加载/配置错误；成功为 `null`                                                                                   |
+| 字段      | 说明                                                                                                                                |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `always`  | 必读选择器数组：文档 ID、仓库根相对路径或仓库内绝对路径；生成“必读门禁”并输出绝对文件路径，不进入索引；重复 ID 全部命中；未命中跳过 |
+| `outputs` | 构建输出的规则文档，仅支持 `AGENTS.md` / `CLAUDE.md`；省略默认 `['AGENTS.md']`，非法、空数组或重复会校验失败                        |
+| `sources` | 文档源数组，每项 `{ name, desc?, glob, exclude?, inline? }`；省略时使用内置默认源                                                   |
+| `error`   | 读取结果中的加载/配置错误；成功为 `null`                                                                                            |
 
-规则文档正文（不含规则索引与 Skill 索引）上限为 16384 字节；超限时 `check --only rules` 会按 `resident` 规则提示体积明细。
+规则文档正文（生成说明 + 必读门禁 + 所有 inline 源正文）上限为 16384 字节；超限时 `check --only rules` 会按 inline 源提示体积明细；按需索引不计入。
 
-### 可选附加扩展：`rules.skills` 分组
+### 文档源 `rules.sources`
 
-用于项目已有统一 `skills/` 目录、但各 Agent 原生 Skill 目录不同的场景：不搬迁、不复制、不安装、不分发 Skill，只把 `SKILL.md` 的 `name` / `description` 编入独立 Skill 索引。
+`sources` 不区分规则、Skill 或其他文档类型，统一为按 glob 扫描的通用文档源：
 
 ```ts
 import { defineRulesConfig } from '@uilo/config/rules';
 
 rules: defineRulesConfig({
-  always: [],
-  resident: [],
+  always: ['core/规则体系', 'docs/agents/core/代码规范.md'],
   outputs: ['AGENTS.md', 'CLAUDE.md'],
-  skills: [
-    { name: '项目 Skill', glob: 'skills/*', exclude: ['skills/archive/**'] },
-    { name: 'Kit Skill', glob: 'packages/kit/skills/*' },
-    'extras/exact-skill',
+  sources: [
+    { name: '项目说明', glob: 'AGENTS.project.md', inline: true },
+    {
+      name: '公共规则',
+      desc: '按 description 判断是否与当前任务相关后读取基准目录下对应 `.md` 全文。',
+      glob: 'docs/agents/**/*.md',
+      exclude: ['**/README.md', '**/AGENTS.md'],
+    },
+    {
+      name: '项目规则',
+      glob: 'docs/agents.project/**/*.md',
+      exclude: ['**/README.md', '**/AGENTS.md'],
+    },
+    {
+      name: '项目 Skill',
+      desc: '按 description 判断任务相关后读取基准目录下 `<id>/SKILL.md` 及其目录内资源；未命中不必读取。',
+      glob: 'skills/*/SKILL.md',
+      exclude: ['skills/archive/**'],
+    },
   ],
 });
 ```
 
-- 每个 glob 独立成组，组名来自 `name`（字符串简写时取 glob）；组名不可重复。
-- `glob` / `exclude` 只能是仓库根相对模式，支持 `*`、`**`、`?`、`{a,b}` 等；禁止绝对路径、`~`、`..` 与软链逃逸仓库。
-- glob 命中 `SKILL.md` 直接收录；命中目录时只读取该目录根 `SKILL.md`（不递归扫资源目录；深层 Skill 用 `**/SKILL.md` 显式匹配）。非 `SKILL.md` 文件忽略。
-- 正向 glob 未匹配任何 `SKILL.md` 时报错；`exclude` 命中文件或其祖先目录时排除；结果按 `name`、路径稳定排序。
-- 校验 `SKILL.md` frontmatter：`name` 为小写 kebab-case（≤64 字）、`description` 必填（≤1024 字）；顶层字段仅允许 Skill 规范字段；跨组 `name` 重复报错；元数据变化后 `check --only agents` 报生成物过期。
-- 只输出 Skill 索引，不内联正文、不执行/复制资源；Skill 索引不计入 16KB 正文上限。
+- `name` 必填且全局唯一，是索引分组标题。
+- `desc` 可选：省略继承统一默认说明（按 description 判断相关性，命中后读取基准目录下对应文件全文）；使用方式不同（如 Skill）时覆盖该组说明。
+- `glob` 必填，支持非空字符串或字符串数组；`exclude` 可选，字符串或字符串数组；支持 `*`、`**`、`?`、`{a,b}`。
+- `glob` / `exclude` 支持仓库根相对模式或仓库内绝对模式；禁止 `~`、`..` 与越出仓库根；绝对路径越界报错。
+- 产生索引的源（`inline !== true`）必须包含通配符，且同组多个 glob 必须共享同一绝对基准目录（第一个通配符之前的静态前缀）；否则报错。
+- `inline` 支持三种形态：`false` / 省略（全部进入按需索引）、`true`（命中文件全部内联）、`string[]`（按选择器只内联组内部分文档）。选择器支持文档 ID（本组基准目录后的 ID）、仓库内相对/绝对 `.md` 路径、仓库根相对/绝对 glob；空数组与未命中任何文档的选择器报错。
+- 内联文档直接输出正文且不进入索引；有 frontmatter 时校验并剥离为引用块说明，无 frontmatter（如 `AGENTS.project.md`）原样输出；多个文件按条目 ID／路径排序拼接。
+- 文档 ID = `glob` 中通配符匹配到的路径段按顺序用 `/` 拼接并去掉 `.md`；无论多少通配符均不限制层级；固定字面段不入 ID。
+- 同一文档只能有一个归属：同一 source 内 inline 命中后自动退出索引；跨 source 被多个 inline 命中、被多个索引源命中，或与 `always` 冲突时报错。
+- 显式配置的源未匹配任何 `.md` 报错；省略 `sources` 时的默认源允许缺失为空。
 
-构建产物中的规则与 Skill 索引片段：
+### 默认源
+
+省略 `sources` 时使用内置默认源：
+
+| 顺序 | `name`   | `glob`                        | 说明                         |
+| ---- | -------- | ----------------------------- | ---------------------------- |
+| 1    | 项目说明 | `AGENTS.project.md`           | `inline: true`，原样内联     |
+| 2    | 公共规则 | `docs/agents/**/*.md`         | 排除 `README.md`/`AGENTS.md` |
+| 3    | 项目规则 | `docs/agents.project/**/*.md` | 排除 `README.md`/`AGENTS.md` |
+| 4    | 本地说明 | `AGENTS.local.md`             | `inline: true`，原样内联     |
+| 5    | 本地规则 | `docs/agents.local/**/*.md`   | 排除 `README.md`/`AGENTS.md` |
+
+规则源仓库（`package.json` name 为 `agent-rules`）默认源为 `**/*.md`（排除 `README.md`/`AGENTS.md`）。默认源均为可选源，缺失不报错。
+
+### 修改默认配置
+
+默认源在 `@uilo/config/rules` 以 `defaultRules`（普通项目）和 `defaultRulesRepo`（规则源仓库）导出，可直接作为 `@uilo/config` 的 `composeConfig` 基线修改，不需要手抄默认列表：
+
+```ts
+import { composeConfig, ops, append, map, removeBy } from '@uilo/config';
+import { defineUiloConfig } from '@uilo/config/docs';
+import { defaultRules, defineRulesConfig } from '@uilo/config/rules';
+
+export default defineUiloConfig({
+  rules: composeConfig(
+    defaultRules,
+    defineRulesConfig({
+      always: ['core/规则体系'],
+      sources: ops(
+        removeBy('name', '本地规则'),
+        map((source) =>
+          source.name === '公共规则'
+            ? {
+                ...source,
+                desc: '按 description 判断任务相关后读取基准目录下 `.md` 全文。',
+                exclude: [...(source.exclude ?? []), 'docs/agents/draft/**'],
+              }
+            : source,
+        ),
+        append({
+          name: '项目 Skill',
+          desc: '按 description 判断任务相关后读取基准目录下 `<id>/SKILL.md` 及资源。',
+          glob: 'skills/*/SKILL.md',
+          exclude: ['skills/archive/**'],
+        }),
+      ),
+    }),
+  ),
+});
+```
+
+常见改法：
+
+- **只改某条默认源**：用 `ops(map((source) => source.name === '公共规则' ? { ...source, ... } : source))` 精确修改，不需要复制整份列表。
+- **追加 / 删除 / 排序**：用 `ops(append(...))`、`ops(removeBy('name', '本地规则'))`、`ops(prepend(...))` 或 `customize((sources) => ...)`；数组顺序决定 inline 正文顺序与索引分组顺序。
+- **只内联组内部分文档**：在 `map` 中给目标源设置 `inline: ['security/安全基线', 'docs/agents/core/函数拆分规范.md', 'docs/agents/testing/*.md']`；未选中的文档继续进入按需索引。
+- **整组内联**：把目标源改为 `inline: true`（或追加 `{ name: '常驻规则', glob: 'docs/agents/security/*.md', inline: true }`）。
+- **改必读或输出目标**：直接覆盖 `always`（ID、仓库相对路径或仓库内绝对路径）与 `outputs`（`AGENTS.md` / `CLAUDE.md`）；`defaultRules` 中 `always` 为 `[]`、`outputs` 为 `['AGENTS.md']`。
+- `defaultRules` 的默认源带 `optional: true`（缺失不报错），经 `composeConfig` 修改后仍保持；新追加的源默认必填、未匹配会报错。若完全自定义 `sources`（不基于 `defaultRules`），则以书写的 `sources` 完整替换默认源。
+
+### 构建产物结构
+
+生成说明 → 必读门禁 → 各 inline 正文（按 `sources` 顺序，组内按条目 ID／路径顺序）→ `## 按需索引`（按 `sources` 顺序分组）。
+
+构建产物中的必读门禁与按需索引片段：
 
 ```md
-## 规则索引
+> 生成物：由 `uilo-rules build` 按 `uilo.config.*` 的 `rules` 配置生成，勿手改；修改规则文档或配置后重新运行 `uilo-rules build` 重建。
+
+# 必读门禁（强制，先于一切操作）
+
+开始任何工作前必须按顺序执行，违反视为任务未完成：
+
+1. 先输出必读清单（`core/规则体系`），再开始任何操作。
+2. 用读取工具逐个读取下列文件全文（不是摘要、不是目录、不是“系统提示里已有”）：
+   - `/abs/project/docs/agents/core/规则体系.md` — 启动必读全文。
+3. 上下文压缩、会话恢复或发现遗漏时，必须重新读取。
+
+## 按需索引
+
+> 按各条目 description 判断是否与当前任务相关；命中后读取基准目录下对应文件全文，未命中不必通读。
 
 ### 公共规则
 
 > 基准目录：`/abs/project/docs/agents`
 
-- `core/规则体系` — 开始任务前读取
+- `core/代码规范` — 写代码与提交前检查时读取
+- `core/规则体系` — 在新会话开始、规则冲突或修改规则时使用
 
 ### 项目规则
 
@@ -175,17 +265,18 @@ rules: defineRulesConfig({
 
 - `项目规则` — 项目特定规则
 
-## Skill 索引（按需）
-
 ### 项目 Skill
+
+按 description 判断任务相关后读取基准目录下 `<id>/SKILL.md` 及其目录内资源；未命中不必读取。
 
 > 基准目录：`/abs/project/skills`
 
 - `uilo-kit` — 使用 @uilo/kit 开发组件与页面时加载
-  - 入口：`uilo-kit/SKILL.md`
 ```
 
-每组只声明一次绝对基准目录；`规则索引` 按公共 / 项目来源分组，`Skill 索引` 按每个 glob 分组，不同分组不合并。
+- 索引每组只声明一次绝对基准目录，条目只写文档 ID + `description`，不重复绝对路径或入口路径。
+- `always` 命中的文档只在顶部必读门禁列出（输出绝对路径），不进入索引；`inline` 整组或选择器选中的文档直接进入正文且不进入索引。
+- 全部配置与规则源只写仓库内相对路径；绝对路径只出现在本地 gitignored 生成物中。
 
 ## 命令与常用选项
 
@@ -197,66 +288,63 @@ uilo-rules check [options] # 只读：运行当前目标适用的全部校验
 
 ### 构建命令（`build`）
 
-- 按 `rules.outputs` 写出全部规则文档（默认只写 `AGENTS.md`）；内容由 `AGENTS.project.md`、必读门禁（`always`）、常驻正文（`resident`）、`AGENTS.local.md`、按来源分组的规则索引与可选 Skill 索引拼装。
-- 索引使用本地绝对基准目录：必读门禁基于仓根；规则索引按公共 / 项目来源分组，每组只写一次基准目录；每个 Skill glob 分组独立写一次基准目录；条目不重复写绝对路径。
+- 按 `rules.outputs` 写出全部规则文档（默认只写 `AGENTS.md`）；内容由生成说明、必读门禁（`always`）、inline 源正文与按 `sources` 分组的索引组成。
+- 每组索引只写一次绝对基准目录，条目只写文档 ID；必读门禁输出绝对文件路径。
 - 原子写入、幂等；`--dry-run` 只输出计划、不写盘，有待写入文件时退出码为 `1`。
-- `--workspace` 同时构建工作区内嵌套规则仓的规则文档；嵌套仓使用各自 `uilo.config.*` 的 `outputs` 与 `skills`，并把各自仓根解析为本地绝对基准目录。
-- 构建先预检 `rules.outputs`、`rules.skills` 与 Skill 匹配/元数据；预检失败不写盘。构建不执行组件或 i18n 校验；需要校验请显式运行 `uilo-rules check`。
+- `--workspace` 同时构建工作区内嵌套规则仓的规则文档；嵌套仓使用各自 `uilo.config.*` 的 `outputs`、`always` 与 `sources`，并把各自仓根解析为绝对路径。
+- 构建先预检配置与 `sources` 扫描、frontmatter、重名/重复 ID、`always` 解析；预检失败不写盘。构建不执行组件或 i18n 校验；需要校验请显式运行 `uilo-rules check`。
 
 ### 检查命令（`check`）与 facet
 
 `check` 用 `--only <list>` / `--skip <list>` 选择检查域；未指定时按目标自动启用适用 facet。`check` 始终只读。
 
-| facet            | 检查内容                                                                                                                                  | 说明 |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| `rules`          | frontmatter、配置重叠、重复 id/name、规则文档体积；链接、主题目录、submodule 挂载、明文令牌、project 头部；Skill glob / 匹配 / 元数据校验 | 只读 |
-| `agents`         | 配置的全部规则文档（`AGENTS.md` / `CLAUDE.md`）与规则源 / Skill 元数据一致性；加 `--workspace` 时纳入嵌套规则仓同步与规则仓结构检查       | 只读 |
-| `components`     | 组件目录 `AGENTS.md`、`tests/`、中文示例配套的 `.en-US.vue`                                                                               | 只读 |
-| `i18n`           | 组件 i18n 语言包与示例文案                                                                                                                | 只读 |
-| `sub-components` | 复合组件 `subComponents` 规范、实现、测试与文档                                                                                           | 只读 |
+| facet            | 检查内容                                                                                                                                                        | 说明 |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `rules`          | frontmatter、配置校验、重复 name / ID / 文档路径、`always` 解析、规则文档体积；链接、主题目录、submodule 挂载、明文令牌、project 头部；`sources` 配置与扫描错误 | 只读 |
+| `agents`         | 配置的全部规则文档（`AGENTS.md` / `CLAUDE.md`）与规则源一致性；加 `--workspace` 时纳入嵌套规则仓同步与规则仓结构检查                                            | 只读 |
+| `components`     | 组件目录 `AGENTS.md`、`tests/`、中文示例配套的 `.en-US.vue`                                                                                                     | 只读 |
+| `i18n`           | 组件 i18n 语言包与示例文案                                                                                                                                      | 只读 |
+| `sub-components` | 复合组件 `subComponents` 规范、实现、测试与文档                                                                                                                 | 只读 |
 
 ### 全局选项与命令选项
 
-- 全局选项：`--root <dir>` 目标仓库或组件目录（默认当前目录）；`--lang <locale>` 人类输出语言（默认 `en-US`）；`--json` 输出单个 JSON 文档；`--no-color` 禁用 ANSI 颜色；`--no-local` 排除本地规则；`-h, --help`；`-V, --version`。全局选项可位于命令前后。
+- 全局选项：`--root <dir>` 目标仓库或组件目录（默认当前目录）；`--lang <locale>` 人类输出语言（默认 `en-US`）；`--json` 输出单个 JSON 文档；`--no-color` 禁用 ANSI 颜色；`-h, --help`；`-V, --version`。全局选项可位于命令前后。
 - `build`：`--dry-run` 只展示将写入 / 更新的规则文档；`--workspace` 纳入嵌套规则仓。
-- `check`：`--only <facets>`、`--skip <facets>`、`--categories <list>`（组件分类列表）、`--strict`（把 warning 提升为失败）、`--workspace`（把嵌套规则仓纳入 `agents` 检查）。`--only` 与 `--skip` 同时包含同一 facet 时返回退出码 `2`。
-- 隐藏选项：`--components` 等价于 `--categories`；`--state <dir>` 指定缓存目录；`build --lenient` 将非根子仓失败降为 warning，供工作区初始化使用。它们不进入主帮助。
+- `check`：`--only <facets>`、`--skip <facets>`、`--categories <list>`（组件分类列表，仅 `components` facet 生效）、`--strict`（把 warning 提升为失败）、`--workspace`（把嵌套规则仓纳入 `agents` 检查）。`--only` 与 `--skip` 同时包含同一 facet 时返回退出码 `2`。
 
-### 旧命令迁移
-
-`fix` 与旧命令保留为隐藏兼容适配器并输出弃用提示；短别名（`c` / `v` / `i` / `a` / `cr` / `cs` / `ci`）及冲突短选项已移除。正式命令请统一使用 `build` / `check`：
-
-| 旧命令                                            | 新命令                                              |
-| ------------------------------------------------- | --------------------------------------------------- |
-| `uilo-rules`（旧默认 check）                      | `uilo-rules build`（现默认）                        |
-| `uilo-rules fix --only agents`                    | `uilo-rules build`                                  |
-| `uilo-rules check`                                | `uilo-rules check`                                  |
-| `uilo-rules validate` / `check-rules`             | `uilo-rules check --only rules`                     |
-| `uilo-rules index` / `index --check`              | `uilo-rules check --only agents`                    |
-| `uilo-rules index --write`                        | `uilo-rules build`                                  |
-| `uilo-rules agents` / `agents --check`            | `uilo-rules check --only agents --workspace`        |
-| `uilo-rules agents --write`                       | `uilo-rules build --workspace`                      |
-| `uilo-rules check-i18n [--component d]`           | `uilo-rules check --only i18n [--root d]`           |
-| `uilo-rules check-sub-components [--component d]` | `uilo-rules check --only sub-components [--root d]` |
-
-旧 `--file <file>` 不再提供，改用 `uilo.config.*` 的 `rules.outputs` 声明输出文件。
+命令仅保留 `build`（默认）与 `check`；配置字段仅支持 `always`、`outputs` 与 `sources`。
 
 ### 输出与退出码
 
 - 人类模式：诊断与构建动作输出到 stderr，成功摘要输出到 stdout；`--lang` 控制本地化文案。
-- `--json`：stdout 只输出单个 JSON 文档（`schemaVersion: 1`、`command`、`ok`、`facets`、`summary`、`diagnostics`；`build` 另含 `fixes` 与可选 `dryRun`）。日志、警告、弃用提示写 stderr，不污染 stdout。
+- `--json`：stdout 只输出单个 JSON 文档（`schemaVersion: 1`、`command`、`ok`、`facets`、`summary`、`diagnostics`；`build` 另含 `fixes` 与可选 `dryRun`）。日志与警告写 stderr，不污染 stdout。
 - 退出码：`0` 成功（`build` 无变化或全部写入成功；`check` 通过）；`1` `check` 失败 / `build --dry-run` 有待写入文件；`2` 用法错误、参数冲突、配置无法读取或内部异常。
+
+### 输出与主流 Agent 兼容
+
+| 产物        | 典型消费者                                         | 说明                                                                                                                                                              |
+| ----------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AGENTS.md` | Codex、Kilo Code、Cursor 等读取 `AGENTS.md` 的代理 | 默认输出，通用入口                                                                                                                                                |
+| `CLAUDE.md` | Claude Code                                        | Claude Code 也读取 `AGENTS.md`；若两者同时存在，Claude Code 优先读取 `CLAUDE.md`。需要同时生成时把它们放进同一 `outputs` 数组，保证内容一致，不要一份手改一份生成 |
+
+`outputs` 默认只写 `AGENTS.md`；同时支持多个代理时配置 `outputs: ['AGENTS.md', 'CLAUDE.md']`，由同一次构建产出完全一致的内容。索引与必读门禁中的路径是绝对路径，适合本机直接打开；若要把产物提交入库或跨机使用，建议只提交配置与规则源，并在目标机器执行 `build`。
 
 ## 规则文档构建内容
 
-- **规则 frontmatter**：仅允许顶层字段 `name`、`description`、`license`、`compatibility`、`metadata`；`name` 必填且为小写 kebab-case（≤64 字）；`description` 必填（≤1024 字）。
-- **规则集合**：`docs/agents` 为公共规则，`docs/agents.project` 为项目规则，`docs/agents.local` 为本地规则；重复 `id` / `name`、缺失 frontmatter 在校验时报错，本地缺失 frontmatter 会跳过。
-- **规则文档生成**：`build` 按 `rules.outputs` 逐个生成 `AGENTS.md` / `CLAUDE.md`，内容为 `AGENTS.project.md`、必读门禁（`always`）、常驻正文（`resident`）、`AGENTS.local.md`、按来源分组的规则索引与可选 Skill 索引；所有变化文件先写临时文件再原子替换，幂等且 `--dry-run` 不落盘。
-- **索引基准目录**：必读门禁写仓根绝对基准目录；规则索引按公共规则 / 项目规则拆分，Skill 索引按每个 glob 分组拆分；每组只出现一次绝对基准目录，条目为相对路径。不同分组即使同父目录也不合并。
-- **可选 Skill 接入**：`rules.skills` 只执行 glob 匹配与 `SKILL.md` 元数据收集，按组输出 `name — description` 与相对入口；不内联、不复制资源、不修改各 Agent 原生 Skill 目录。
+| 字段            | 必填 | 约束                    | 说明                           |
+| --------------- | ---- | ----------------------- | ------------------------------ |
+| `name`          | 是   | 小写 kebab-case，≤64 字 | 文档唯一名称，用于跨源去重     |
+| `description`   | 是   | ≤1024 字                | 按需索引文案，供代理判断相关性 |
+| `license`       | 否   | 顶层字段                | 许可标识                       |
+| `compatibility` | 否   | 顶层字段                | 兼容性声明                     |
+| `metadata`      | 否   | 顶层字段                | 扩展字段唯一允许位置           |
+
+- **通用文档源**：全部扫描文档统一校验 frontmatter，重复 `name`、组内重复 ID、同一文档跨索引源重复、缺少 frontmatter 均报错；inline 源有 frontmatter 时同样校验并剥离。
+- **规则文档生成**：`build` 按 `rules.outputs` 逐个生成 `AGENTS.md` / `CLAUDE.md`，内容为生成说明、必读门禁（`always`）、inline 正文与按 `sources` 分组的按需索引；所有变化文件先写临时文件再原子替换，幂等且 `--dry-run` 不落盘。
+- **索引基准目录**：每个 source 分组只出现一次绝对基准目录，条目只写文档 ID + description；不同分组即使同父目录也不合并。
 - **只读边界**：`check` 不修改 `AGENTS.md` / `CLAUDE.md` 或其他受版本控制的生成物；配置的规则文档缺失或不一致按错误处理。
-- **`agents` facet**：默认覆盖当前仓全部配置输出的一致性（含 Skill 索引过期）；加 `--workspace` 时同时覆盖嵌套子仓规则文档、规则脚本 / 依赖 / submodule / project 模板检查。
-- **`rules` facet**：覆盖规则文件校验与规则仓结构检查（主题目录、链接、submodule 挂载、project 头部、明文令牌）以及 `rules.skills` 分组校验；规则文档校验按配置的 `outputs` 执行。
+- **`agents` facet**：默认覆盖当前仓全部配置输出的一致性；加 `--workspace` 时同时覆盖嵌套子仓规则文档、规则脚本 / 依赖 / submodule / project 模板检查。
+- **`rules` facet**：覆盖规则文件校验与规则仓结构检查（主题目录、链接、submodule 挂载、project 头部、明文令牌）以及 `sources` 配置、扫描、匹配与元数据校验；规则文档校验按配置的 `outputs` 执行。
 - **`components` / `i18n` / `sub-components` facet**：组件目录结构与示例、i18n 语言包与示例文案、复合组件 `subComponents` 实现与文档；组件目标自动启用，普通仓库按需运行或通过 `--only` 显式选择。
 
 ## 编程 API
@@ -267,8 +355,8 @@ uilo-rules check [options] # 只读：运行当前目标适用的全部校验
 import {
   agentsBodyBytes,
   buildRuleDocuments,
+  collectRuleSources,
   collectRules,
-  collectSkills,
   composeAgents,
   isRulesRepo,
   parseFrontmatter,
@@ -279,26 +367,25 @@ import {
   writeAgentsIndex,
 } from '@uilo/cli-rules';
 
-const { rules } = collectRules(process.cwd(), { useCache: false });
 const config = readRulesConfig(process.cwd());
+const { entries } = collectRuleSources(process.cwd(), config);
 const files = ruleOutputFiles(config);
-const skills = collectSkills(process.cwd(), config);
-buildRuleDocuments(process.cwd(), rules, config);
+buildRuleDocuments(process.cwd(), entries, config);
 ```
 
 - `parseFrontmatter(text)`：解析 `---` frontmatter，返回 `{ meta, body, hash }` 或 `null`。
 - `isRulesRepo(root)`：判断是否为规则源仓库（`package.json` name 为 `agent-rules`）。
-- `collectRules(root, options?)`：扫描 public / project / local 三层规则，返回 `{ rules, missing, stats }`；`options` 支持 `stateDir`、`includeLocal`、`useCache`。
-- `collectSkills(root, config?)`：按规范化 `rules.skills` 的每个 glob 分组收集 `SKILL.md`，返回 `{ groups, errors }`；每个 group 含 `name`、`glob`、统一绝对 `baseDir` 与按 `name` / 路径排序的 `skills`（含 `path` 与相对 `entry`）。不复制、不内联、不分发 Skill。
-- `readRulesConfig(root)`：读取并规范化 `uilo.config.*` 的 `rules` 段（兼容兜底旧 `rules.config.*`），返回 `{ always, resident, outputs, skills, error }`。
+- `collectRuleSources(root, config?, options?)`：按 `rules.sources` 扫描，返回 `{ config, groups, inlineBlocks, entries, alwaysEntries, missing, errors, stats }`；每组含 `name`、可选 `desc`、统一绝对 `baseDir` 与按 ID / 路径排序的 `entries`；`entries` 含 `id`、`name`、`description`、`title`、`path`、`absPath`、`source`。
+- `collectRules(root, options?)`：扫描配置的索引文档（不含 inline 源正文），返回 `{ rules, missing, stats }`；`options` 支持 `stateDir`、`useCache`。
+- `readRulesConfig(root)`：读取并规范化 `uilo.config.*` 的 `rules` 段，返回 `{ always, outputs, sources, error }`；`sources` 省略时展开为内置默认源。
 - `ruleOutputFiles(config)`：返回配置的规则文档输出列表，未配置时回退 `['AGENTS.md']`。
-- `validateRules(root, options?)`：返回 `{ errors, rules }`，不修改文件；同时校验 `rules.skills` glob 匹配与 Skill 元数据。
-- `composeAgents(root, rules, config, options?)`：返回规则文档全文（分组规则索引、按 glob 分组的 Skill 索引与本地绝对基准目录）；`withIndex: false` 时不计两类索引。
-- `agentsBodyBytes(root, rules, config)`：返回不含规则索引与 Skill 索引时的 UTF-8 字节数。
-- `buildRuleDocuments(root, rules, config, options?)`：预检配置与 Skill 后按配置（或 `options.files` 覆盖）构建规则文档，返回变化文件列表；`dryRun: true` 不写盘。
+- `validateRules(root)`：返回 `{ errors, rules }`，不修改文件；校验配置、sources 扫描、frontmatter、重复与体积。
+- `composeAgents(root, rules, config, options?)`：返回规则文档全文（必读门禁、inline 正文与按需索引）；`withIndex: false` 时不计按需索引。
+- `agentsBodyBytes(root, rules, config)`：返回不含按需索引时的 UTF-8 字节数。
+- `buildRuleDocuments(root, rules, config, options?)`：预检配置与 sources 后按配置（或 `options.files` 覆盖）构建规则文档，返回变化文件列表；`dryRun: true` 不写盘。
 - `writeAgentsIndex(root, rules, config, file?)`：兼容的单文件写入 API，原子写入 `AGENTS.md`（或指定文件）并返回绝对路径。
 - `RULE_DOCUMENT_FILES`：支持的规则文档文件名常量 `['AGENTS.md', 'CLAUDE.md']`。
-- `RULE_THEME_NAMES`：内置规则主题目录名常量。类型 `RuleSkillGroup`、`RuleSkillSource`、`NormalizedSkillGroup`、`SkillEntry`、`SkillGroup`、`CollectSkillsResult` 见 API 参考。
+- `RULE_THEME_NAMES`：内置规则主题目录名常量。类型 `RuleSource`、`NormalizedRuleSource`、`RuleEntry`、`RuleSourceGroup`、`InlineSourceBlock`、`CollectRuleSourcesResult`、`RulesConfigResult` 等见 API 参考。
 
 完整函数签名、字段说明见文末 API 参考。
 
@@ -322,13 +409,70 @@ pnpm exec uilo-rules build --workspace
 - 子仓独立安装后可通过 `uilo-rules build` 生成规则文档，并用 `uilo-rules check` 校验 `uilo.config.*` 的 `rules` 段、规则文档与组件结构；根仓 `pnpm test:rules` 会覆盖本包测试与规则链路。
 - 修改构建或校验行为需同步补充本包测试与根仓规则测试。
 
+## FAQ 与故障排查
+
+**`check` 报规则文档缺失或不一致**：执行 `uilo-rules build` 重新生成；`check` 只读，不会替你写盘。
+
+**`sources` 报未匹配文件**：显式源会校验非空；确认 `glob` / `exclude` 是仓库根相对路径、文件带 `.md` 且不在 `node_modules`、`.git`、`dist` 等跳过目录；只允许缺失的默认源使用 `optional` 语义。
+
+**inline 与索引冲突**：同一 source 内 inline 命中后不进索引；跨 source 重复命中或与 `always` 冲突会报错，合并或移除其中一个源。
+
+**16KB 正文超限**：生成说明、`always` 门禁与所有 inline 正文合计上限 16384 字节；把大块内容改为索引源（`inline` 省略或 `false`），只在必读门禁保留入口文件。
+
+**Claude Code 没读 `AGENTS.md`**：Claude Code 在同目录存在 `CLAUDE.md` 时优先读 `CLAUDE.md`；把 `outputs` 配成 `['AGENTS.md', 'CLAUDE.md']`，并确认生成物未被忽略到读取范围之外。
+
+**monorepo 子仓没有更新**：子仓需要各自的 `uilo.config.*`；在根仓运行 `uilo-rules build --workspace`，校验用 `uilo-rules check --workspace`。
+
 ## 约定
 
 - 规则正文遵循 Agent Skills 规范，扩展字段只能放入 `metadata`。
-- 生成的 `AGENTS.md` / `CLAUDE.md` 只在本地写入统一绝对基准目录（gitignored，不入库）；规则源、配置与条目始终使用仓库相对路径；本地规则与 `AGENTS.local.md` 不参与公共索引；生成物加入 `.gitignore`。
+- 配置与规则源推荐使用仓库根相对路径；生成的 `AGENTS.md` / `CLAUDE.md` 为本地 gitignored 产物，输出绝对路径（必读门禁与索引基准目录），不写回规则源或配置。
 - 输出文件仅由配置 `rules.outputs` 决定（`AGENTS.md` / `CLAUDE.md`），不要用脚本或手工复制替代构建。
-- `rules.skills` 是可选附加扩展：仅生成 Skill 索引，不复制、不安装、不分发、不执行 Skill；一个 glob 对应一个独立分组与独立基准目录。
-- 跳过规则模板目录 `templates/`、`node_modules`、`.git`、构建产物与覆盖率目录。
+- `sources` 是通用文档源配置：不区分规则 / Skill，只通过 `name` 分组、`desc` 指导使用、`inline`（布尔或选择器数组）控制内联；不复制、不安装、不分发 Skill。
+- 跳过扫描目录 `node_modules`、`.git`、`dist`、`build`、`coverage`、`.vitepress`、`.turbo`、`.cache` 与 `templates`。
+
+## 命令
+
+### `uilo-rules`
+
+Uilo 规则文档构建器与校验 CLI
+
+**用法**：`uilo-rules [command] [options]`
+
+| 选项         | 类型    | 默认值  | 说明               |
+| ------------ | ------- | ------- | ------------------ |
+| `--root`     | string  | —       | 目标仓库或组件目录 |
+| `--lang`     | string  | `en-US` | 输出语言           |
+| `--json`     | boolean | —       | 结构化输出         |
+| `--no-color` | boolean | —       | 禁用 ANSI 颜色     |
+
+### `build`
+
+按配置构建规则文档（AGENTS.md / CLAUDE.md，默认）
+
+**用法**：`uilo-rules build [options]`
+
+| 选项          | 类型    | 默认值 | 说明                                 |
+| ------------- | ------- | ------ | ------------------------------------ |
+| `--dry-run`   | boolean | —      | 只展示不写盘                         |
+| `--workspace` | boolean | —      | 把工作区内的嵌套规则仓纳入构建或校验 |
+
+### `check`
+
+只读校验规则文档、规则与组件结构（CI 门禁）
+
+**用法**：`uilo-rules check [options]`
+
+| 选项           | 类型    | 默认值 | 说明                                                   |
+| -------------- | ------- | ------ | ------------------------------------------------------ |
+| `--only`       | string  | —      | 只运行指定 facet（逗号分隔）                           |
+| `--skip`       | string  | —      | 跳过指定 facet（逗号分隔）                             |
+| `--categories` | string  | —      | 组件分类目录列表（逗号分隔，仅 components facet 生效） |
+| `--strict`     | boolean | —      | 把 warning 提升为失败                                  |
+| `--workspace`  | boolean | —      | 把工作区内的嵌套规则仓纳入构建或校验                   |
+
+<details>
+<summary>API 参考（展开查看）</summary>
 
 ## API
 
@@ -342,11 +486,11 @@ parseFrontmatter(text: string): ParsedFrontmatter | null
 
 解析 `---` frontmatter；缺失时返回 null。
 
-| 参数   | 类型     | 默认值 | 说明       |
-| ------ | -------- | ------ | ---------- |
-| `text` | `string` | —      | 文件全文。 |
+| 参数   | 类型     | 默认值 | 说明 |
+| ------ | -------- | ------ | ---- |
+| `text` | `string` | —      | —    |
 
-**返回值**：`ParsedFrontmatter | null` — 解析结果或 null。
+**返回值**：`ParsedFrontmatter | null`
 
 #### `isRulesRepo`
 
@@ -356,11 +500,27 @@ isRulesRepo(root: string): boolean
 
 判断目录是否为规则源仓库（`package.json` name 为 agent-rules）。
 
-| 参数   | 类型     | 默认值 | 说明         |
-| ------ | -------- | ------ | ------------ |
-| `root` | `string` | —      | 仓库根目录。 |
+| 参数   | 类型     | 默认值 | 说明 |
+| ------ | -------- | ------ | ---- |
+| `root` | `string` | —      | —    |
 
-**返回值**：`boolean` — 是否为规则源仓库。
+**返回值**：`boolean`
+
+#### `collectRuleSources`
+
+```ts
+collectRuleSources(root: string, config?: Partial<RulesConfigResult> | Record<string, unknown>, options?: CollectRulesOptions): CollectRuleSourcesResult
+```
+
+扫描配置的 sources；返回分组、内联块、条目、always 解析结果与错误。
+
+| 参数       | 类型                                                    | 默认值 | 说明 |
+| ---------- | ------------------------------------------------------- | ------ | ---- |
+| `root`     | `string`                                                | —      | —    |
+| `config?`  | `Partial<RulesConfigResult> \| Record<string, unknown>` | —      | —    |
+| `options?` | `CollectRulesOptions`                                   | —      | —    |
+
+**返回值**：`CollectRuleSourcesResult`
 
 #### `collectRules`
 
@@ -368,14 +528,14 @@ isRulesRepo(root: string): boolean
 collectRules(root: string, options?: CollectRulesOptions): CollectRulesResult
 ```
 
-扫描 public / project / local 三层规则并读取 frontmatter。
+扫描配置的索引文档（不含 inline 源正文）。
 
-| 参数       | 类型                  | 默认值 | 说明         |
-| ---------- | --------------------- | ------ | ------------ |
-| `root`     | `string`              | —      | 仓库根目录。 |
-| `options?` | `CollectRulesOptions` | —      | 收集选项。   |
+| 参数       | 类型                  | 默认值 | 说明 |
+| ---------- | --------------------- | ------ | ---- |
+| `root`     | `string`              | —      | —    |
+| `options?` | `CollectRulesOptions` | —      | —    |
 
-**返回值**：`CollectRulesResult` — 规则、缺失文件与统计。
+**返回值**：`CollectRulesResult`
 
 #### `readRulesConfig`
 
@@ -383,61 +543,60 @@ collectRules(root: string, options?: CollectRulesOptions): CollectRulesResult
 readRulesConfig(root: string): RulesConfigResult
 ```
 
-按 `uilo.config.ts > .mjs > .js > .json` 读取并规范化 `rules` 段，兼容旧 `rules.config.*`。
+按 `uilo.config.ts > .mjs > .js > .json` 读取并规范化 `rules` 段。
 
-| 参数   | 类型     | 默认值 | 说明         |
-| ------ | -------- | ------ | ------------ |
-| `root` | `string` | —      | 仓库根目录。 |
+| 参数   | 类型     | 默认值 | 说明 |
+| ------ | -------- | ------ | ---- |
+| `root` | `string` | —      | —    |
 
-**返回值**：`RulesConfigResult` — 规范化配置与加载错误。
+**返回值**：`RulesConfigResult`
 
 #### `validateRules`
 
 ```ts
-validateRules(root: string, options?: ValidateRulesOptions): ValidateRulesResult
+validateRules(root: string): ValidateRulesResult
 ```
 
-校验 frontmatter 规范、重复 id/name、规则配置与规则文档体积上限。
+校验配置、sources、frontmatter、重复与正文体积。
 
-| 参数       | 类型                   | 默认值 | 说明         |
-| ---------- | ---------------------- | ------ | ------------ |
-| `root`     | `string`               | —      | 仓库根目录。 |
-| `options?` | `ValidateRulesOptions` | —      | 校验选项。   |
+| 参数   | 类型     | 默认值 | 说明 |
+| ------ | -------- | ------ | ---- |
+| `root` | `string` | —      | —    |
 
-**返回值**：`ValidateRulesResult` — 错误列表与规则。
+**返回值**：`ValidateRulesResult`
 
 #### `composeAgents`
 
 ```ts
-composeAgents(root: string, rules: RuleEntry[], config: RulesConfigResult, options?: ComposeAgentsOptions): string
+composeAgents(root: string, rules: RuleEntry[], config: RulesConfigResult | Record<string, unknown>, options?: ComposeAgentsOptions): string
 ```
 
-生成规则文档全文（必读门禁、项目规则、常驻正文、本地规则与按需索引）。
+生成规则文档全文（必读门禁、inline 源正文与按需索引）。
 
-| 参数       | 类型                   | 默认值 | 说明         |
-| ---------- | ---------------------- | ------ | ------------ |
-| `root`     | `string`               | —      | 仓库根目录。 |
-| `rules`    | `RuleEntry[]`          | —      | 已收集规则。 |
-| `config`   | `RulesConfigResult`    | —      | 规范化配置。 |
-| `options?` | `ComposeAgentsOptions` | —      | 生成选项。   |
+| 参数       | 类型                                           | 默认值 | 说明 |
+| ---------- | ---------------------------------------------- | ------ | ---- |
+| `root`     | `string`                                       | —      | —    |
+| `rules`    | `RuleEntry[]`                                  | —      | —    |
+| `config`   | `RulesConfigResult \| Record<string, unknown>` | —      | —    |
+| `options?` | `ComposeAgentsOptions`                         | —      | —    |
 
-**返回值**：`string` — Markdown 全文。
+**返回值**：`string`
 
 #### `agentsBodyBytes`
 
 ```ts
-agentsBodyBytes(root: string, rules: RuleEntry[], config: RulesConfigResult): number
+agentsBodyBytes(root: string, rules: RuleEntry[], config: RulesConfigResult | Record<string, unknown>): number
 ```
 
 计算规则文档不含按需索引时的字节数。
 
-| 参数     | 类型                | 默认值 | 说明         |
-| -------- | ------------------- | ------ | ------------ |
-| `root`   | `string`            | —      | 仓库根目录。 |
-| `rules`  | `RuleEntry[]`       | —      | 已收集规则。 |
-| `config` | `RulesConfigResult` | —      | 规范化配置。 |
+| 参数     | 类型                                           | 默认值 | 说明 |
+| -------- | ---------------------------------------------- | ------ | ---- |
+| `root`   | `string`                                       | —      | —    |
+| `rules`  | `RuleEntry[]`                                  | —      | —    |
+| `config` | `RulesConfigResult \| Record<string, unknown>` | —      | —    |
 
-**返回值**：`number` — UTF-8 字节数。
+**返回值**：`number`
 
 #### `ruleOutputFiles`
 
@@ -447,77 +606,54 @@ ruleOutputFiles(config: RulesConfigResult): RuleDocumentTarget[]
 
 读取配置的规则文档输出目标；未配置时回退 `AGENTS.md`。
 
-| 参数     | 类型                | 默认值 | 说明         |
-| -------- | ------------------- | ------ | ------------ |
-| `config` | `RulesConfigResult` | —      | 规范化配置。 |
+| 参数     | 类型                | 默认值 | 说明 |
+| -------- | ------------------- | ------ | ---- |
+| `config` | `RulesConfigResult` | —      | —    |
 
-**返回值**：`RuleDocumentTarget[]` — 输出文件名列表。
-
-#### `collectSkills`
-
-```ts
-collectSkills(root: string, config?: Partial<RulesConfigResult>): CollectSkillsResult
-```
-
-按配置的 glob 分组收集已有 SKILL.md 元数据与统一绝对基准目录（不复制、不内联）。
-
-| 参数      | 类型                         | 默认值 | 说明         |
-| --------- | ---------------------------- | ------ | ------------ |
-| `root`    | `string`                     | —      | 仓库根目录。 |
-| `config?` | `Partial<RulesConfigResult>` | —      | 规则配置。   |
-
-**返回值**：`CollectSkillsResult` — 分组结果与校验错误。
+**返回值**：`RuleDocumentTarget[]`
 
 #### `buildRuleDocuments`
 
 ```ts
-buildRuleDocuments(root: string, rules: RuleEntry[], config: RulesConfigResult, options?: BuildRuleDocumentsOptions): RuleDocumentChange[]
+buildRuleDocuments(root: string, rules: RuleEntry[], config: RulesConfigResult | Record<string, unknown>, options?: BuildRuleDocumentsOptions): RuleDocumentChange[]
 ```
 
 按配置构建规则文档（AGENTS.md / CLAUDE.md），原子写入变化文件。
 
-| 参数       | 类型                        | 默认值 | 说明         |
-| ---------- | --------------------------- | ------ | ------------ |
-| `root`     | `string`                    | —      | 仓库根目录。 |
-| `rules`    | `RuleEntry[]`               | —      | 已收集规则。 |
-| `config`   | `RulesConfigResult`         | —      | 规范化配置。 |
-| `options?` | `BuildRuleDocumentsOptions` | —      | 构建选项。   |
+| 参数       | 类型                                           | 默认值 | 说明 |
+| ---------- | ---------------------------------------------- | ------ | ---- |
+| `root`     | `string`                                       | —      | —    |
+| `rules`    | `RuleEntry[]`                                  | —      | —    |
+| `config`   | `RulesConfigResult \| Record<string, unknown>` | —      | —    |
+| `options?` | `BuildRuleDocumentsOptions`                    | —      | —    |
 
-**返回值**：`RuleDocumentChange[]` — 变化文件列表；dry-run 时不写盘。
+**返回值**：`RuleDocumentChange[]`
 
 #### `writeAgentsIndex`
 
 ```ts
-writeAgentsIndex(root: string, rules: RuleEntry[], config: RulesConfigResult, file?: string): string
+writeAgentsIndex(root: string, rules: RuleEntry[], config: RulesConfigResult | Record<string, unknown>, file?: string): string
 ```
 
 原子写入 AGENTS.md 索引文件并返回目标路径。
 
-| 参数     | 类型                | 默认值 | 说明                         |
-| -------- | ------------------- | ------ | ---------------------------- |
-| `root`   | `string`            | —      | 仓库根目录。                 |
-| `rules`  | `RuleEntry[]`       | —      | 已收集规则。                 |
-| `config` | `RulesConfigResult` | —      | 规范化配置。                 |
-| `file?`  | `string`            | —      | 目标文件，默认 `AGENTS.md`。 |
+| 参数     | 类型                                           | 默认值 | 说明 |
+| -------- | ---------------------------------------------- | ------ | ---- |
+| `root`   | `string`                                       | —      | —    |
+| `rules`  | `RuleEntry[]`                                  | —      | —    |
+| `config` | `RulesConfigResult \| Record<string, unknown>` | —      | —    |
+| `file?`  | `string`                                       | —      | —    |
 
-**返回值**：`string` — 目标文件绝对路径。
+**返回值**：`string`
 
 ### 变量
 
 | 变量                  | 类型                            | 值  | 说明                   |
 | --------------------- | ------------------------------- | --- | ---------------------- |
-| `RULE_DOCUMENT_FILES` | `readonly RuleDocumentTarget[]` | —   | 支持的规则文档文件名。 |
 | `RULE_THEME_NAMES`    | `readonly string[]`             | —   | 内置规则主题目录名。   |
+| `RULE_DOCUMENT_FILES` | `readonly RuleDocumentTarget[]` | —   | 支持的规则文档文件名。 |
 
 ### 类型定义
-
-#### `RuleScope`
-
-规则文件作用域。
-
-```ts
-'public' | 'project' | 'local';
-```
 
 #### `FrontmatterMeta`
 
@@ -529,7 +665,7 @@ frontmatter 解析出的元数据。
 | `description?`   | `string`                  | `—`    | 触发说明。               |
 | `license?`       | `string`                  | `—`    | 许可证。                 |
 | `compatibility?` | `string`                  | `—`    | 兼容性说明。             |
-| `metadata?`      | `Record<string, unknown>` | `—`    | 规则扩展元数据。         |
+| `metadata?`      | `Record<string, unknown>` | `—`    | 扩展元数据。             |
 
 #### `ParsedFrontmatter`
 
@@ -543,26 +679,94 @@ frontmatter 解析结果。
 
 #### `RuleEntry`
 
-规则条目摘要。
+文档条目摘要。
 
-| 字段           | 类型        | 默认值 | 说明                                  |
-| -------------- | ----------- | ------ | ------------------------------------- |
-| `id`           | `string`    | `—`    | 规则 ID（相对规则目录、去掉 `.md`）。 |
-| `name?`        | `string`    | `—`    | Agent Skills name。                   |
-| `description?` | `string`    | `—`    | 规则用途说明。                        |
-| `title`        | `string`    | `—`    | 文件标题。                            |
-| `scope`        | `RuleScope` | `—`    | 规则作用域。                          |
-| `path`         | `string`    | `—`    | 相对仓库根目录的路径。                |
+| 字段           | 类型     | 默认值 | 说明                                           |
+| -------------- | -------- | ------ | ---------------------------------------------- |
+| `id`           | `string` | `—`    | 文档 ID（glob 通配符匹配的部分，去掉 `.md`）。 |
+| `name?`        | `string` | `—`    | Agent Skills name。                            |
+| `description?` | `string` | `—`    | 用途说明。                                     |
+| `title`        | `string` | `—`    | 文件标题。                                     |
+| `path`         | `string` | `—`    | 相对仓库根目录的路径。                         |
+| `absPath`      | `string` | `—`    | 文件绝对路径。                                 |
+| `source`       | `string` | `—`    | 所属 source 的 name。                          |
+
+#### `RuleSource`
+
+文档源配置。
+
+| 字段        | 类型                  | 默认值 | 说明                                                                            |
+| ----------- | --------------------- | ------ | ------------------------------------------------------------------------------- |
+| `name`      | `string`              | `—`    | 分组名，全局唯一。                                                              |
+| `desc?`     | `string`              | `—`    | 可选的使用说明，省略时继承统一默认说明。                                        |
+| `glob`      | `string \| string[]`  | `—`    | 仓库内相对或绝对 glob；多个 glob 需共享同一基准目录。                           |
+| `exclude?`  | `string \| string[]`  | `—`    | 排除 glob。                                                                     |
+| `inline?`   | `boolean \| string[]` | `—`    | 是否内联命中文件：`true` 全部内联，`string[]` 为 glob / 路径 / 文档 ID 选择器。 |
+| `optional?` | `boolean`             | `—`    | 是否允许缺失（默认源内置使用 true；显式源默认 false 且未匹配报错）。            |
+
+#### `NormalizedRuleSource`
+
+规范化后的文档源配置。
+
+| 字段        | 类型                  | 默认值 | 说明                           |
+| ----------- | --------------------- | ------ | ------------------------------ |
+| `name`      | `string`              | `—`    | 分组名。                       |
+| `desc?`     | `string`              | `—`    | 可选使用说明。                 |
+| `glob`      | `string[]`            | `—`    | 规范化后的仓库相对 glob 列表。 |
+| `exclude`   | `string[]`            | `—`    | 规范化后的排除 glob 列表。     |
+| `inline`    | `boolean \| string[]` | `—`    | 内联配置：布尔值或选择器列表。 |
+| `optional?` | `boolean`             | `—`    | 是否为默认可选源。             |
+
+#### `RulesConfigResult`
+
+`uilo.config.*` 的 `rules` 段读取结果。
+
+| 字段      | 类型                     | 默认值 | 说明                                             |
+| --------- | ------------------------ | ------ | ------------------------------------------------ |
+| `always`  | `string[]`               | `—`    | 必读规则选择器（文档 ID 或仓库内路径）。         |
+| `outputs` | `RuleDocumentTarget[]`   | `—`    | 构建输出的规则文档；省略时默认 `['AGENTS.md']`。 |
+| `sources` | `NormalizedRuleSource[]` | `—`    | 规范化后的文档源；省略配置时使用内置默认源。     |
+| `error`   | `string \| null`         | `—`    | 配置加载或校验错误；成功为 null。                |
+
+#### `InlineSourceFile`
+
+内联源命中的文件。
+
+| 字段      | 类型     | 默认值 | 说明                   |
+| --------- | -------- | ------ | ---------------------- |
+| `path`    | `string` | `—`    | 相对仓库根目录的路径。 |
+| `absPath` | `string` | `—`    | 文件绝对路径。         |
+| `content` | `string` | `—`    | 文件正文。             |
+
+#### `InlineSourceBlock`
+
+内联源结果块。
+
+| 字段    | 类型                 | 默认值 | 说明                     |
+| ------- | -------------------- | ------ | ------------------------ |
+| `name`  | `string`             | `—`    | 分组名。                 |
+| `desc?` | `string`             | `—`    | 可选使用说明。           |
+| `files` | `InlineSourceFile[]` | `—`    | 命中文件（按路径排序）。 |
+
+#### `RuleSourceGroup`
+
+索引分组结果。
+
+| 字段      | 类型          | 默认值 | 说明                         |
+| --------- | ------------- | ------ | ---------------------------- |
+| `name`    | `string`      | `—`    | 分组名。                     |
+| `desc?`   | `string`      | `—`    | 可选使用说明。               |
+| `baseDir` | `string`      | `—`    | 统一绝对基准目录。           |
+| `entries` | `RuleEntry[]` | `—`    | 按 ID / 路径排序的文档条目。 |
 
 #### `CollectRulesOptions`
 
-收集规则选项。
+收集文档源选项。
 
-| 字段            | 类型      | 默认值 | 说明                                               |
-| --------------- | --------- | ------ | -------------------------------------------------- |
-| `stateDir?`     | `string`  | `—`    | 索引缓存目录，默认 `.kilo/state`。                 |
-| `includeLocal?` | `boolean` | `—`    | 是否包含 `docs/agents.local` 本地规则，默认 true。 |
-| `useCache?`     | `boolean` | `—`    | 是否读写索缓存，默认 true。                        |
+| 字段        | 类型      | 默认值 | 说明                               |
+| ----------- | --------- | ------ | ---------------------------------- |
+| `stateDir?` | `string`  | `—`    | 索引缓存目录，默认 `.kilo/state`。 |
+| `useCache?` | `boolean` | `—`    | 是否读写索引缓存，默认 true。      |
 
 #### `CollectRulesResult`
 
@@ -570,9 +774,24 @@ frontmatter 解析结果。
 
 | 字段      | 类型                                                                                                                                                                    | 默认值 | 说明                      |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------- |
-| `rules`   | `RuleEntry[]`                                                                                                                                                           | `—`    | 已解析规则。              |
+| `rules`   | `RuleEntry[]`                                                                                                                                                           | `—`    | 已解析的索引文档。        |
 | `missing` | `string[]`                                                                                                                                                              | `—`    | 缺少 frontmatter 的文件。 |
 | `stats`   | `{     /** 本次新解析文件数。 @en Files parsed in this run. */     parsedFiles: number;     /** 扫描文件总数。 @en Total files scanned. */     totalFiles: number;   }` | `—`    | 本次解析统计。            |
+
+#### `CollectRuleSourcesResult`
+
+收集文档源结果。
+
+| 字段            | 类型                                                                                                                                                                    | 默认值 | 说明                                      |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ----------------------------------------- |
+| `config`        | `RulesConfigResult`                                                                                                                                                     | `—`    | 规范化配置。                              |
+| `groups`        | `RuleSourceGroup[]`                                                                                                                                                     | `—`    | 索引分组（配置顺序）。                    |
+| `inlineBlocks`  | `InlineSourceBlock[]`                                                                                                                                                   | `—`    | 内联正文块（配置顺序）。                  |
+| `entries`       | `RuleEntry[]`                                                                                                                                                           | `—`    | 全部索引文档（分组顺序）。                |
+| `alwaysEntries` | `RuleEntry[]`                                                                                                                                                           | `—`    | `always` 解析出的文档（配置顺序，去重）。 |
+| `missing`       | `string[]`                                                                                                                                                              | `—`    | 缺少 frontmatter 的文件。                 |
+| `errors`        | `string[]`                                                                                                                                                              | `—`    | 配置、glob、匹配与元数据错误。            |
+| `stats`         | `{     /** 本次新解析文件数。 @en Files parsed in this run. */     parsedFiles: number;     /** 扫描文件总数。 @en Total files scanned. */     totalFiles: number;   }` | `—`    | 解析统计。                                |
 
 #### `RuleDocumentTarget`
 
@@ -581,77 +800,6 @@ frontmatter 解析结果。
 ```ts
 'AGENTS.md' | 'CLAUDE.md';
 ```
-
-#### `RuleSkillGroup`
-
-规则 Skill 分组配置。
-
-| 字段       | 类型                 | 默认值 | 说明                                                   |
-| ---------- | -------------------- | ------ | ------------------------------------------------------ |
-| `name`     | `string`             | `—`    | 分组名。                                               |
-| `glob`     | `string`             | `—`    | 仓库根相对正向 glob；命中目录时读取该目录根 SKILL.md。 |
-| `exclude?` | `string \| string[]` | `—`    | 仓库根相对排除 glob。                                  |
-
-#### `RuleSkillSource`
-
-Skill 配置项：分组对象或 glob 字符串简写。
-
-```ts
-RuleSkillGroup | string;
-```
-
-#### `NormalizedSkillGroup`
-
-规范化后的 Skill 分组配置。
-
-| 字段      | 类型       | 默认值 | 说明                                 |
-| --------- | ---------- | ------ | ------------------------------------ |
-| `name`    | `string`   | `—`    | 分组名。                             |
-| `glob`    | `string`   | `—`    | 规范化后的仓库根相对正向 glob。      |
-| `exclude` | `string[]` | `—`    | 规范化后的仓库根相对排除 glob 列表。 |
-
-#### `RulesConfigResult`
-
-`uilo.config.*` 的 `rules` 段读取结果（兼容旧 `rules.config.*`）。
-
-| 字段       | 类型                     | 默认值 | 说明                                             |
-| ---------- | ------------------------ | ------ | ------------------------------------------------ |
-| `always`   | `string[]`               | `—`    | always 规则 ID。                                 |
-| `resident` | `string[]`               | `—`    | resident 规则 ID。                               |
-| `outputs`  | `RuleDocumentTarget[]`   | `—`    | 构建输出的规则文档；省略时默认 `['AGENTS.md']`。 |
-| `skills`   | `NormalizedSkillGroup[]` | `—`    | 规范化后的 Skill glob 分组。                     |
-| `error`    | `string \| null`         | `—`    | 配置加载或校验错误；成功为 null。                |
-
-#### `SkillEntry`
-
-单个 Skill 条目摘要。
-
-| 字段           | 类型     | 默认值 | 说明                                   |
-| -------------- | -------- | ------ | -------------------------------------- |
-| `name?`        | `string` | `—`    | Agent Skills name。                    |
-| `description?` | `string` | `—`    | 触发说明。                             |
-| `path`         | `string` | `—`    | 相对仓库根目录的 SKILL.md 路径。       |
-| `entry`        | `string` | `—`    | 相对所属分组基准目录的 SKILL.md 入口。 |
-
-#### `SkillGroup`
-
-Skill glob 分组结果。
-
-| 字段      | 类型           | 默认值 | 说明                             |
-| --------- | -------------- | ------ | -------------------------------- |
-| `name`    | `string`       | `—`    | 分组名。                         |
-| `glob`    | `string`       | `—`    | 规范化 glob。                    |
-| `baseDir` | `string`       | `—`    | 统一绝对基准目录。               |
-| `skills`  | `SkillEntry[]` | `—`    | 按 name / 路径稳定排序的 Skill。 |
-
-#### `CollectSkillsResult`
-
-Skill 收集结果。
-
-| 字段     | 类型           | 默认值 | 说明                              |
-| -------- | -------------- | ------ | --------------------------------- |
-| `groups` | `SkillGroup[]` | `—`    | 按配置顺序返回的有效分组。        |
-| `errors` | `string[]`     | `—`    | 配置、glob 匹配与元数据校验错误。 |
 
 #### `BuildRuleDocumentsOptions`
 
@@ -672,15 +820,6 @@ Skill 收集结果。
 | `path`   | `string`                                 | `—`    | 相对仓库根目录的路径。 |
 | `action` | `'write' \| 'update'`                    | `—`    | 写入动作。             |
 
-#### `ValidateRulesOptions`
-
-校验规则选项。
-
-| 字段            | 类型      | 默认值 | 说明                               |
-| --------------- | --------- | ------ | ---------------------------------- |
-| `stateDir?`     | `string`  | `—`    | 索引缓存目录，默认 `.kilo/state`。 |
-| `includeLocal?` | `boolean` | `—`    | 是否包含本地规则，默认 true。      |
-
 #### `ValidateRulesResult`
 
 校验规则结果。
@@ -688,12 +827,14 @@ Skill 收集结果。
 | 字段     | 类型          | 默认值 | 说明           |
 | -------- | ------------- | ------ | -------------- |
 | `errors` | `string[]`    | `—`    | 校验错误列表。 |
-| `rules`  | `RuleEntry[]` | `—`    | 已收集规则。   |
+| `rules`  | `RuleEntry[]` | `—`    | 已收集文档。   |
 
 #### `ComposeAgentsOptions`
 
 生成规则文档选项。
 
-| 字段         | 类型      | 默认值 | 说明                                           |
-| ------------ | --------- | ------ | ---------------------------------------------- |
-| `withIndex?` | `boolean` | `—`    | 是否包含按需规则索引与 Skill 索引，默认 true。 |
+| 字段         | 类型      | 默认值 | 说明                          |
+| ------------ | --------- | ------ | ----------------------------- |
+| `withIndex?` | `boolean` | `—`    | 是否包含按需索引，默认 true。 |
+
+</details>

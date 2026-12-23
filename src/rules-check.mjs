@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createRulesCli } from './cli-i18n.mjs';
 import {
   agentsBodyBytes,
-  collectRules,
+  collectRuleSources,
   isRulesRepo,
   readRulesConfig,
   ruleOutputFiles,
@@ -103,7 +103,7 @@ export function checkPlaintextTokens(root, fail) {
 
 export function checkGithubTokenRule(root, fail, file = path.join(root, 'AGENTS.md')) {
   const agents = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-  // 子仓 AGENTS.md / CLAUDE.md 是生成物，内容由规则索引决定；结论只校验在手写规则源上。
+  // 子仓 AGENTS.md / CLAUDE.md 是生成物，内容由 sources 扫描与 inline/索引决定；结论只校验在手写规则源上。
   const generated = agents.includes('生成物：由 `uilo-rules');
   if (
     !generated &&
@@ -294,11 +294,7 @@ const checkAgentsFile = (ctx) => {
 };
 
 const checkThemes = (ctx) => {
-  const { root, themeRoot, agentsDir, isRulesSource, isRuleRoot, fail, warn } = ctx;
-  if (!isRulesSource && !isRuleRoot && !fs.existsSync(path.join(agentsDir, 'AGENTS.md'))) {
-    fail('规则未初始化（执行 git submodule update --init --recursive docs/agents）');
-    return;
-  }
+  const { root, themeRoot, fail, warn } = ctx;
   for (const [theme, files] of Object.entries(resolveThemes(themeRoot))) {
     checkTheme({ themeRoot, fail, warn }, theme, files);
   }
@@ -326,9 +322,13 @@ export function runRulesCheck(options = {}) {
   const isRulesSource = isRulesRepo(root);
   const isRuleRoot = fs.existsSync(rulesDir);
   const themeRoot = isRulesSource ? root : isRuleRoot ? rulesDir : agentsDir;
-  const { rules } = collectRules(root, { useCache: false });
   const config = readRulesConfig(root);
   if (config.error) fail(config.error);
+  const scan = config.error
+    ? { entries: [], errors: [] }
+    : collectRuleSources(root, config, { useCache: false });
+  for (const message of scan.errors) fail(message);
+  const rules = scan.entries;
 
   checkAgentsFile({
     root,
@@ -340,7 +340,7 @@ export function runRulesCheck(options = {}) {
     warn,
   });
   if (isRuleRoot) checkKitSubmodules(root, fail, warn);
-  checkThemes({ root, themeRoot, agentsDir, isRulesSource, isRuleRoot, fail, warn });
+  checkThemes({ root, themeRoot, fail, warn });
   checkProjectRules(root, fail);
 
   return { failures, warnings };
