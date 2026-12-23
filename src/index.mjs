@@ -17,6 +17,8 @@ export const RULE_THEME_NAMES = [
   'workspace',
 ];
 
+export const DEFAULT_RULE_LIMIT = 16 * 1024;
+
 const SKIP_DIRS = new Set([
   'node_modules',
   '.git',
@@ -303,13 +305,21 @@ const normalizeSourcesConfig = (rawSources, rootAbs, errors) => {
   return sources;
 };
 
-const RULE_CONFIG_KEYS = new Set(['always', 'outputs', 'sources']);
+const RULE_CONFIG_KEYS = new Set(['always', 'outputs', 'sources', 'limit']);
 
 const normalizeRulesConfig = (raw, root) => {
   const rootAbs = absoluteRoot(root);
   const errors = [];
   for (const key of Object.keys(raw ?? {})) {
     if (!RULE_CONFIG_KEYS.has(key)) errors.push(`uilo.config rules.${key} 不支持`);
+  }
+  let limit = DEFAULT_RULE_LIMIT;
+  if (raw?.limit !== undefined) {
+    if (!Number.isInteger(raw.limit) || raw.limit <= 0) {
+      errors.push('uilo.config rules.limit 必须是正整数（字节）');
+    } else {
+      limit = raw.limit;
+    }
   }
   const outputs = raw?.outputs;
   let outputFiles = ['AGENTS.md'];
@@ -337,6 +347,7 @@ const normalizeRulesConfig = (raw, root) => {
     always,
     outputs: outputFiles,
     sources,
+    limit,
     error: errors.length > 0 ? errors.join('\n') : null,
   };
 };
@@ -362,6 +373,7 @@ export const readRulesConfig = (root) => {
       always: [],
       outputs: ['AGENTS.md'],
       sources: [],
+      limit: DEFAULT_RULE_LIMIT,
       error: loaded.error,
     };
   }
@@ -866,21 +878,8 @@ export function validateRules(root) {
   const errors = [...scan.errors];
   if (!config.error) {
     try {
-      const size = agentsBodyBytes(root, scan.entries, config);
-      if (size > 16 * 1024) {
-        const detail = scan.inlineBlocks
-          .map((block) => {
-            const bytes = Buffer.byteLength(
-              block.files.map((file) => file.content).join('\n\n'),
-              'utf8',
-            );
-            return `  - ${block.name}：${bytes} 字节`;
-          })
-          .join('\n');
-        errors.push(
-          `规则文档正文超过 16384 字节（当前 ${size}）。请精简 inline 源或移出 inline：\n${detail}`,
-        );
-      }
+      const limitError = ruleBodyLimitError(root, scan.entries, config, scan.inlineBlocks);
+      if (limitError) errors.push(limitError);
     } catch (error) {
       errors.push(error.message);
     }
@@ -955,12 +954,27 @@ export const composeAgents = (root, _rules, config, { withIndex = true } = {}) =
 export const agentsBodyBytes = (root, rules, config) =>
   Buffer.byteLength(composeAgents(root, rules, config, { withIndex: false }), 'utf8');
 
+export const ruleBodyLimitError = (root, rules, config, inlineBlocks = []) => {
+  const size = agentsBodyBytes(root, rules, config);
+  const limit = config.limit ?? DEFAULT_RULE_LIMIT;
+  if (size <= limit) return null;
+  const detail = inlineBlocks
+    .map((block) => {
+      const bytes = Buffer.byteLength(block.files.map((file) => file.content).join('\n\n'), 'utf8');
+      return `  - ${block.name}：${bytes} 字节`;
+    })
+    .join('\n');
+  return `规则文档正文超过 ${limit} 字节（当前 ${size} 字节；rules.limit 可调整）。请精简 inline 源、移出 inline 或调高 rules.limit：\n${detail}`;
+};
+
 export const buildRuleDocuments = (root, rules, config, { dryRun = false, files } = {}) => {
   const normalized = normalizeConfigInput(root, config ?? {});
   const scan = collectRuleSources(root, normalized, { useCache: false });
   if (scan.errors.length > 0) {
     throw new Error([...new Set(scan.errors)].join('\n'));
   }
+  const limitError = ruleBodyLimitError(root, scan.entries, normalized, scan.inlineBlocks);
+  if (limitError) throw new Error(limitError);
   const targets = [...new Set(files?.length ? files : ruleOutputFiles(normalized))];
   const content = composeAgents(root, scan.entries, normalized);
   const changes = [];

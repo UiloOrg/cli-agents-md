@@ -348,6 +348,26 @@ test('validateRules 检查缺失 frontmatter 与体积上限', (t) => {
   const { errors } = validateRules(root);
   assert.ok(errors.some((message) => message.includes('缺少 frontmatter')));
   assert.ok(errors.some((message) => message.includes('超过 16384 字节')));
+
+  writeConfig(root, {
+    limit: 20000,
+    sources: [
+      { name: '项目说明', glob: 'AGENTS.project.md', inline: true },
+      { name: '公共规则', glob: 'docs/agents/*/*.md' },
+    ],
+  });
+  const raised = validateRules(root).errors;
+  assert.ok(!raised.some((message) => message.includes('超过 20000 字节')));
+
+  writeConfig(root, {
+    limit: 100,
+    sources: [
+      { name: '项目说明', glob: 'AGENTS.project.md', inline: true },
+      { name: '公共规则', glob: 'docs/agents/*/*.md' },
+    ],
+  });
+  const lowered = validateRules(root).errors;
+  assert.ok(lowered.some((message) => message.includes('超过 100 字节')));
 });
 
 test('config 导出的 defaultRules 可直接作为规则配置基线', (t) => {

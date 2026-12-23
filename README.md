@@ -19,6 +19,16 @@ pnpm add @uilo/cli-rules
 
 The default command is `build`: `uilo-rules` without a subcommand equals `uilo-rules build`. `check` runs validation only when invoked explicitly and never modifies generated files.
 
+## When rules start to accumulate
+
+Rules grow with a project. A few conventions fit in `AGENTS.md` at first. As workflows, checklists, Skills, and domain notes accumulate, the entry document keeps growing; every task starts with material unrelated to the current goal, and the constraints that matter are easier to lose.
+
+Moving those files into `docs/` shortens the entry but creates another gap: the agent no longer knows what exists, when to read it, or where its base directory is. Rules that were moved out often stop being found.
+
+`uilo-rules` keeps three kinds of information in the entry: always-on constraints, a must-read gate, and an on-demand index with descriptions. Nothing is deleted; content moves from “loaded every time” to “findable and read when relevant.”
+
+The entry body budget defaults to 16384 bytes and can be changed with `rules.limit`. It covers the build note, the required-reading gate, and inline bodies; the on-demand index is excluded.
+
 ## When to use
 
 - Expose repository Markdown (rules, Skills, notes) to coding agents on demand, and build / check `AGENTS.md` and `CLAUDE.md`.
@@ -29,10 +39,10 @@ The default command is `build`: `uilo-rules` without a subcommand equals `uilo-r
 
 - **One field for every document source**: `rules.sources` does not distinguish rules, Skills or other Markdown; `name` groups, `desc?` guides agent usage, `glob` / `exclude?` define scope, and `inline?` chooses inline or indexed.
 - **Zero config works out of the box**: omitting `sources` uses built-in defaults (project note, public rules, project rules, local note, local rules); defaults may be absent without failing, and local files appear automatically when present.
-- **On-demand reading saves context**: document IDs use wildcard segments of `glob`; each group declares its absolute base directory once and entries keep only `id — description`; the index does not count toward the 16KB body limit.
+- **On-demand reading saves context**: document IDs use wildcard segments of `glob`; each group declares its absolute base directory once and entries keep only `id — description`; the index does not count toward the `rules.limit` body budget (default 16KB).
 - **Portable config with absolute outputs**: config and rule sources prefer repository-relative paths; gitignored `AGENTS.md` / `CLAUDE.md` contain absolute paths without writing machine paths back into sources or config.
 - **Three read levels**: `always` builds the top required-reading gate; `inline` (`true` or selector array) emits bodies; the rest enter the on-demand index.
-- **Preflight validation and reproducibility**: config, scan, frontmatter, duplicates/conflicts, base directories, escapes, unmatched sources and the 16KB limit fail during `build` preflight and `check`; writes are atomic and idempotent, and `check` is read-only.
+- **Preflight validation and reproducibility**: config, scan, frontmatter, duplicates/conflicts, base directories, escapes, unmatched sources and body budget fail during `build` preflight and `check`; writes are atomic and idempotent, and `check` is read-only.
 
 ## Read levels and context behavior
 
@@ -44,13 +54,21 @@ The three levels differ not only in generation but also in when documents enter 
 | Required reading (`always`) | Top required-reading gate + absolute file paths            | The agent reads files with ordinary file tools, so the content enters as tool results | Subject to context compression and may be summarized or trimmed in long sessions      | Rule systems and workflows required before actions but not always resident |
 | On demand (index)           | Grouped index `id — description` + absolute base directory | Read only after the agent judges relevance from `description`                         | Not read when unmatched; matched content enters as tool results and may be compressed | Large component, domain and reference document sets                        |
 
-Use `inline` for the most critical constraints that must stay active; use `always` for rules the agent should read proactively but need not keep resident; keep large or task-filtered documents indexed and read on demand. The 16KB body limit covers inline bodies, the required-reading gate and the build note; it excludes the on-demand index.
+Use `inline` for the most critical constraints that must stay active; use `always` for rules the agent should read proactively but need not keep resident; keep large or task-filtered documents indexed and read on demand. The `rules.limit` body budget covers inline bodies, the required-reading gate and the build note; it excludes the on-demand index.
+
+## On-demand reading boundaries and vector search
+
+On-demand reading is progressive disclosure through a discoverable entry and agent-driven reads, not automatic semantic retrieval. It depends on clear `description` values, stable base directories and the agent following the entry instructions. Matching content still consumes context, no rule is guaranteed to be read, and it cannot replace always-on red lines.
+
+Compared with vector search: `uilo-rules` does not build a vector store or retrieve chunks by similarity. It writes “what exists, which base directory each group reads from, and what each document is for” into a static, reviewable entry that the agent uses to open complete files. Reading whole documents preserves ordering, hierarchy and surrounding constraints.
+
+For repository rules and workflows with a manageable size and exact requirements, this deterministic index is more predictable and needs no extra service. Vector search is better suited to large, unstructured collections that cannot be enumerated and queries with fuzzy intent; it does not guarantee that critical red lines are recalled, so it should not replace `inline` or `always` gates. Both can coexist: `uilo-rules` organizes the rule entry, and a separate tool handles retrieval over large corpora.
 
 ## Design rationale
 
 - **One model first**: every document shares the same `sources` scan, frontmatter, ID, index and validation pipeline; no separate branches for rules, Skills and notes.
 - **Defaults work out of the box; explicit config is complete**: omitting `sources` uses defaults; explicit `sources` takes full control with no implicit merge; customize defaults through `composeConfig(defaultRules, ...)` plus `ops` / `customize`.
-- **Predictable context budget**: IDs keep only wildcard path segments and each group writes its base directory once; required-reading and inline bodies stay under the 16KB limit while large documents remain indexed.
+- **Predictable context budget**: IDs keep only wildcard path segments and each group writes its base directory once; required-reading and inline bodies stay within `rules.limit` (default 16KB) while large documents remain indexed.
 - **Stable standard outputs**: only `AGENTS.md` / `CLAUDE.md` are generated instead of tracking private tool formats; compose with rulesync / Ruler when native distribution is needed.
 - **Fail early and stay idempotent**: config and scan problems fail before writing; `build` writes atomically with no changes on repeat runs, and `check` changes nothing.
 
@@ -122,9 +140,18 @@ The `rules` section is read from the first existing file in the repository root 
 | `always`  | Required-reading selectors: document ID, repository-relative path or repository-contained absolute path; rendered as the gate with absolute paths and excluded from the index; duplicate IDs match all; unmatched selectors are skipped |
 | `outputs` | Rule documents to build, only `AGENTS.md` / `CLAUDE.md`; defaults to `['AGENTS.md']`; invalid, empty or duplicate values fail validation                                                                                                |
 | `sources` | Document sources: `{ name, desc?, glob, exclude?, inline? }[]`; built-in defaults are used when omitted                                                                                                                                 |
+| `limit`   | Rule entry body budget in UTF-8 bytes (positive integer); defaults to `16384`; counts the build note, required-reading gate and inline bodies only                                                                                      |
 | `error`   | Config load/validation error in the read result; null on success                                                                                                                                                                        |
 
-The rule document body (build note + required-reading gate + all inline source bodies) is limited to 16384 bytes; `check --only rules` reports inline source byte sizes when exceeded; the on-demand index does not count.
+The rule document body budget defaults to 16384 bytes and can be changed with `rules.limit`; `build` preflight and `check --only rules` fail when exceeded and report per-inline-source byte sizes. The on-demand index does not count.
+
+```ts
+rules: defineRulesConfig({
+  // Optional: entry body budget in UTF-8 bytes; defaults to 16384 and excludes the index
+  limit: 24 * 1024,
+  always: ['core/规则体系'],
+});
+```
 
 ### Document sources `rules.sources`
 
@@ -292,7 +319,7 @@ uilo-rules check [options] # read-only: run all applicable checks
 - Each index group declares one absolute base directory and entries only carry document IDs; the gate prints absolute file paths.
 - Atomic writes, idempotent; `--dry-run` prints the plan without writing and exits `1` when files would change.
 - `--workspace` also builds nested rule repositories in the workspace; each nested repository uses its own `uilo.config.*` `outputs`, `always` and `sources`, resolving its own root to absolute paths.
-- Build preflights config, `sources` scanning, frontmatter, duplicate names / IDs / documents and `always` resolution; preflight failure writes nothing. It does not run component or i18n checks; run `uilo-rules check` explicitly.
+- Build preflights config, `sources` scanning, frontmatter, duplicate names / IDs / documents, `always` resolution and the body budget; preflight failure or an over-budget body writes nothing. It does not run component or i18n checks; run `uilo-rules check` explicitly.
 
 ### Check command (`check`) and facets
 
@@ -312,7 +339,7 @@ uilo-rules check [options] # read-only: run all applicable checks
 - `build`: `--dry-run` show writes/updates only; `--workspace` include nested rule repositories.
 - `check`: `--only <facets>`, `--skip <facets>`, `--categories <list>` (component categories, `components` facet only), `--strict` (promote warnings to failures), `--workspace` (include nested repositories in `agents`). Passing the same facet to both `--only` and `--skip` exits `2`.
 
-Commands are limited to `build` (default) and `check`; config fields are limited to `always`, `outputs` and `sources`.
+Commands are limited to `build` (default) and `check`; config fields are limited to `always`, `outputs`, `sources` and `limit`.
 
 ### Output and exit codes
 
@@ -358,10 +385,12 @@ import {
   collectRuleSources,
   collectRules,
   composeAgents,
+  DEFAULT_RULE_LIMIT,
   isRulesRepo,
   parseFrontmatter,
   readRulesConfig,
   RULE_DOCUMENT_FILES,
+  ruleBodyLimitError,
   ruleOutputFiles,
   validateRules,
   writeAgentsIndex,
@@ -377,13 +406,15 @@ buildRuleDocuments(process.cwd(), entries, config);
 - `isRulesRepo(root)`: detect the rules source repository (`package.json` name `agent-rules`).
 - `collectRuleSources(root, config?, options?)`: scan configured `rules.sources`, returning `{ config, groups, inlineBlocks, entries, alwaysEntries, missing, errors, stats }`; each group has `name`, optional `desc`, a unified absolute `baseDir` and `entries` sorted by ID / path; entries have `id`, `name`, `description`, `title`, `path`, `absPath`, `source`.
 - `collectRules(root, options?)`: scan indexed documents (excluding inline source bodies), returning `{ rules, missing, stats }`; options include `stateDir` and `useCache`.
-- `readRulesConfig(root)`: read and normalize the `rules` section of `uilo.config.*`, returning `{ always, outputs, sources, error }`; omitted `sources` expands to built-in defaults.
+- `readRulesConfig(root)`: read and normalize the `rules` section of `uilo.config.*`, returning `{ always, outputs, sources, limit, error }`; omitted `sources` expands to built-in defaults and `limit` defaults to `16384`.
 - `ruleOutputFiles(config)`: return configured rule document outputs, falling back to `['AGENTS.md']`.
-- `validateRules(root)`: return `{ errors, rules }` without changing files; validates config, source scan, frontmatter, duplicates and size.
+- `validateRules(root)`: return `{ errors, rules }` without changing files; validates config, source scan, frontmatter, duplicates and the body budget.
 - `composeAgents(root, rules, config, options?)`: return full rule document text (gate, inline bodies and on-demand index); `withIndex: false` excludes the index.
 - `agentsBodyBytes(root, rules, config)`: UTF-8 byte size excluding the on-demand index.
-- `buildRuleDocuments(root, rules, config, options?)`: preflight config and sources, then build configured documents (or `options.files` override) and return changed files; `dryRun: true` writes nothing.
+- `ruleBodyLimitError(root, rules, config, inlineBlocks?)`: return the over-budget error text, or `null` within `rules.limit`.
+- `buildRuleDocuments(root, rules, config, options?)`: preflight config, sources and body budget, then build configured documents (or `options.files` override) and return changed files; `dryRun: true` writes nothing.
 - `writeAgentsIndex(root, rules, config, file?)`: compatibility single-file writer that atomically writes `AGENTS.md` (or the given file) and returns the absolute path.
+- `DEFAULT_RULE_LIMIT`: default rule-entry body budget constant `16384` (bytes).
 - `RULE_DOCUMENT_FILES`: supported rule document names `['AGENTS.md', 'CLAUDE.md']`.
 - `RULE_THEME_NAMES`: built-in rule theme directory names. See the API reference for types such as `RuleSource`, `NormalizedRuleSource`, `RuleEntry`, `RuleSourceGroup`, `InlineSourceBlock`, `CollectRuleSourcesResult`, `RulesConfigResult`.
 
@@ -417,7 +448,7 @@ pnpm exec uilo-rules build --workspace
 
 **inline and index conflicts**: within one source, inline matches exit the index automatically; cross-source duplicates or conflicts with `always` fail; merge or drop one source.
 
-**16KB body limit exceeded**: build note, `always` gate and all inline bodies count toward the 16384-byte limit; convert large documents into indexed sources (omit `inline` or set `false`) and keep only entry points in the gate.
+**Body exceeds `rules.limit`**: the build note, `always` gate and all inline bodies count toward the budget, which defaults to 16384 bytes and can be changed with `rules.limit` (UTF-8 bytes). First trim inline sources or move them to indexed sources (omit `inline` or set `false`), keeping only entry points in the gate; raise `rules.limit` when the project genuinely needs more. The on-demand index does not count.
 
 **Claude Code does not read `AGENTS.md`**: Claude Code prefers `CLAUDE.md` when both files exist in the same directory; set `outputs` to `['AGENTS.md', 'CLAUDE.md']` and ensure generated files are where the agent reads.
 
@@ -598,6 +629,23 @@ Compute rule document byte size without the on-demand index.
 
 **Returns**：`number`
 
+#### `ruleBodyLimitError`
+
+```ts
+ruleBodyLimitError(root: string, rules: RuleEntry[], config: RulesConfigResult | Record<string, unknown>, inlineBlocks?: InlineSourceBlock[]): string | null
+```
+
+Return the rule document body limit error, or null when within budget.
+
+| Parameter       | Type                                           | Default | Description |
+| --------------- | ---------------------------------------------- | ------- | ----------- |
+| `root`          | `string`                                       | —       | —           |
+| `rules`         | `RuleEntry[]`                                  | —       | —           |
+| `config`        | `RulesConfigResult \| Record<string, unknown>` | —       | —           |
+| `inlineBlocks?` | `InlineSourceBlock[]`                          | —       | —           |
+
+**Returns**：`string | null`
+
 #### `ruleOutputFiles`
 
 ```ts
@@ -648,10 +696,11 @@ Atomically write the AGENTS.md index file and return the target path.
 
 ### Variables
 
-| Variable              | Type                            | Value | Description                          |
-| --------------------- | ------------------------------- | ----- | ------------------------------------ |
-| `RULE_THEME_NAMES`    | `readonly string[]`             | —     | Built-in rule theme directory names. |
-| `RULE_DOCUMENT_FILES` | `readonly RuleDocumentTarget[]` | —     | Supported rule document file names.  |
+| Variable              | Type                            | Value | Description                                      |
+| --------------------- | ------------------------------- | ----- | ------------------------------------------------ |
+| `RULE_THEME_NAMES`    | `readonly string[]`             | —     | Built-in rule theme directory names.             |
+| `DEFAULT_RULE_LIMIT`  | `number`                        | —     | Default rule document body budget (16384 bytes). |
+| `RULE_DOCUMENT_FILES` | `readonly RuleDocumentTarget[]` | —     | Supported rule document file names.              |
 
 ### Type definitions
 
@@ -726,6 +775,7 @@ Result of reading the `rules` section of `uilo.config.*`.
 | `always`  | `string[]`               | `—`     | Always-reading selectors (document ID or repository path).   |
 | `outputs` | `RuleDocumentTarget[]`   | `—`     | Rule documents to build; defaults to `['AGENTS.md']`.        |
 | `sources` | `NormalizedRuleSource[]` | `—`     | Normalized document sources; built-in defaults when omitted. |
+| `limit`   | `number`                 | `—`     | Rule document body budget in UTF-8 bytes; defaults to 16384. |
 | `error`   | `string \| null`         | `—`     | Config load or validation error; null on success.            |
 
 #### `InlineSourceFile`

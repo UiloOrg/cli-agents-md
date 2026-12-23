@@ -172,6 +172,27 @@ test('按配置构建多个规则文档目标，check 同时校验', async (t) =
   assert.equal(claudeCheck.status, 0, claudeCheck.stderr);
 });
 
+test('rules.limit 控制 build 与 check 的正文体积上限', async (t) => {
+  const root = await makeProject(t, { build: false });
+  const writeLimit = (limit) =>
+    writeFile(join(root, 'uilo.config.json'), JSON.stringify({ rules: { always: [], limit } }));
+
+  await writeLimit(30000);
+  const raised = run(root, ['build', '--json']);
+  assert.equal(raised.status, 0, raised.stderr);
+  assert.equal(parseJson(raised).ok, true);
+
+  await writeLimit(10);
+  const lowered = run(root, ['build', '--json']);
+  assert.equal(lowered.status, 1);
+  assert.match(lowered.stdout, /超过 10 字节/);
+  assert.match(lowered.stdout, /rules\.limit 可调整/);
+
+  const checked = run(root, ['check', '--only', 'rules', '--json']);
+  assert.equal(checked.status, 1);
+  assert.match(checked.stdout, /超过 10 字节/);
+});
+
 test('非法 outputs 配置使构建和校验失败', async (t) => {
   const root = await makeProject(t, { build: false });
   await writeFile(

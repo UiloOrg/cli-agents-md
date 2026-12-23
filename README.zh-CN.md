@@ -19,6 +19,16 @@ pnpm add @uilo/cli-rules
 
 默认命令为 `build`：`uilo-rules` 无子命令等价于 `uilo-rules build`。`check` 只有显式调用时才执行校验，不会修改生成物。
 
+## 规则越来越多之后
+
+规则会随着项目一起增长。起初，几条约定直接写进 `AGENTS.md` 就够了；随着工作流、检查清单、Skill 和领域说明不断积累，入口文档会越来越长，每次任务都要先读大量与当前目标无关的内容，真正需要遵守的约束反而容易被稀释。
+
+把这些文档移到 `docs/` 能缩短入口，却会带来新的断层：Agent 不知道有哪些文档、什么任务下该读，以及基准目录在哪里。规则被下沉后，往往也就不再被读到。
+
+`uilo-rules` 在入口中保留三类信息：必须常驻的短约束、操作前必须读取的门禁，以及带 `description` 的按需索引。规则没有被删除，只是从“每次全部加载”变成“需要时能够找到并读取”。
+
+入口正文预算默认 16384 字节，可通过 `rules.limit` 调整。预算只计算生成说明、必读门禁与 inline 正文，不包含按需索引。
+
 ## 何时使用
 
 - 把仓库里的 Markdown（规则、Skill、说明）按需暴露给编码代理，并生成 / 校验 `AGENTS.md`、`CLAUDE.md`。
@@ -29,10 +39,10 @@ pnpm add @uilo/cli-rules
 
 - **一个字段统一所有文档源**：`rules.sources` 不区分规则、Skill 或其他 Markdown；`name` 分组、`desc?` 指导代理使用、`glob` / `exclude?` 控制范围、`inline?` 控制内联或进入索引。
 - **零配置即可使用**：省略 `sources` 使用内置默认源（项目说明、公共规则、项目规则、本地说明、本地规则）；默认源缺失不报错，本机内容仅在本地存在时自动包含。
-- **按需读取，节省上下文**：文档 ID 取 `glob` 通配符路径段；每组只声明一次绝对基准目录，条目只写 `id — description`；按需索引不计入 16KB 正文限制。
+- **按需读取，节省上下文**：文档 ID 取 `glob` 通配符路径段；每组只声明一次绝对基准目录，条目只写 `id — description`；按需索引不计入 `rules.limit` 正文预算（默认 16KB）。
 - **配置可移植，产物含绝对路径**：配置与规则源推荐仓库相对路径；gitignored 的 `AGENTS.md` / `CLAUDE.md` 输出绝对路径，不把机器路径写回源或配置。
 - **三级读取职责**：`always` 生成顶部必读门禁；`inline`（`true` 或选择器数组）直接输出正文；其余进入按需索引。
-- **集中预检、可复现**：配置、扫描、frontmatter、重复/冲突、基准目录、越界、未匹配与 16KB 体积在 `build` 预检与 `check` 中报错；原子写入、幂等，`check` 只读。
+- **集中预检、可复现**：配置、扫描、frontmatter、重复/冲突、基准目录、越界、未匹配与正文预算在 `build` 预检与 `check` 中报错；原子写入、幂等，`check` 只读。
 
 ## 三种读取层级与上下文行为
 
@@ -44,13 +54,21 @@ pnpm add @uilo/cli-rules
 | 必读（`always`） | 顶部必读门禁 + 绝对文件路径                | agent 按门禁使用普通文件读取工具读取，作为工具结果进入上下文 | 会参与上下文压缩，可能在长会话中被摘要或裁剪                | 操作前必读、但不必常驻上下文的规则体系与流程 |
 | 按需（索引）     | 分组索引 `id — description` + 绝对基准目录 | agent 根据 `description` 判断与当前任务相关后才读取          | 未命中不读取；命中后同样作为工具结果，可能被压缩            | 大量组件、领域规则与参考资料                 |
 
-因此：最关键、必须持续生效的约束放 `inline`；需要 agent 主动读取但不必常驻的规则放 `always`；体积大、按任务筛选的文档保持索引并按需读取。正文总量 16KB 限制针对内联正文、必读门禁与构建说明，不包含按需索引。
+因此：最关键、必须持续生效的约束放 `inline`；需要 agent 主动读取但不必常驻的规则放 `always`；体积大、按任务筛选的文档保持索引并按需读取。`rules.limit` 正文预算针对内联正文、必读门禁与构建说明，不包含按需索引。
+
+## 按需读取的边界与向量检索
+
+按需读取是“入口可发现 + Agent 主动读取”的渐进式披露，不是自动语义检索。它依赖清晰的 `description`、稳定的基准目录与 Agent 遵循入口说明；命中后仍会占用上下文，也不保证每条规则都会被读取，不能替代必须常驻的红线。
+
+与向量检索的区别：`uilo-rules` 不建立向量库，也不做分块相似度召回；它把“有哪些文档、每组从哪里读取、各自适合什么任务”写入可审阅的静态入口，由 Agent 在任务中按需打开完整文件。完整读取能保留规则之间的顺序、层级和相邻约束。
+
+对于仓库里数量可控、要求精确、需要随版本审阅的规则与流程，这种确定性索引更可预测，也不需要额外服务。向量检索更适合无法提前枚举、语义问题模糊的海量非结构化资料；它不保证命中关键红线，因此不应替代 `inline` 与 `always` 门禁。两者可以并存：规则入口由 `uilo-rules` 组织，大语料检索交给独立工具。
 
 ## 设计思路
 
 - **统一模型优先**：所有文档共用 `sources` 扫描、frontmatter、ID、索引与校验流程，不为规则、Skill、说明文件维护多套分支。
 - **默认开箱即用，显式即全量**：不写 `sources` 使用默认源；显式 `sources` 完整接管，不做隐式合并；修改默认用 `composeConfig(defaultRules, ...)` 与 `ops` / `customize` 表达。
-- **可预测的上下文预算**：ID 只保留通配符路径段，每组基准目录只写一次；必读与 inline 正文受 16KB 上限约束，大文档留给按需索引。
+- **可预测的上下文预算**：ID 只保留通配符路径段，每组基准目录只写一次；必读与 inline 正文受 `rules.limit`（默认 16KB）约束，大文档留给按需索引。
 - **稳定标准输出**：只生成 `AGENTS.md` / `CLAUDE.md`，不跟随各工具私有格式扩散；需要原生分发时与 rulesync / Ruler 组合。
 - **错误前置与幂等**：所有配置与扫描问题在写盘前失败；`build` 原子写入且重复执行无变化，`check` 不修改任何文件。
 
@@ -122,9 +140,18 @@ description: 在任何操作前读取的规则体系说明。
 | `always`  | 必读选择器数组：文档 ID、仓库根相对路径或仓库内绝对路径；生成“必读门禁”并输出绝对文件路径，不进入索引；重复 ID 全部命中；未命中跳过 |
 | `outputs` | 构建输出的规则文档，仅支持 `AGENTS.md` / `CLAUDE.md`；省略默认 `['AGENTS.md']`，非法、空数组或重复会校验失败                        |
 | `sources` | 文档源数组，每项 `{ name, desc?, glob, exclude?, inline? }`；省略时使用内置默认源                                                   |
+| `limit`   | 规则入口正文预算（UTF-8 字节，正整数）；省略默认 `16384`；只统计生成说明、必读门禁与 inline 正文                                    |
 | `error`   | 读取结果中的加载/配置错误；成功为 `null`                                                                                            |
 
-规则文档正文（生成说明 + 必读门禁 + 所有 inline 源正文）上限为 16384 字节；超限时 `check --only rules` 会按 inline 源提示体积明细；按需索引不计入。
+规则文档正文预算默认 16384 字节，可通过 `rules.limit` 调整；`build` 预检与 `check --only rules` 超限时按 inline 源提示体积明细并失败，按需索引不计入。
+
+```ts
+rules: defineRulesConfig({
+  // 可选：入口正文预算（UTF-8 字节），默认 16384；不含按需索引
+  limit: 24 * 1024,
+  always: ['core/规则体系'],
+});
+```
 
 ### 文档源 `rules.sources`
 
@@ -292,7 +319,7 @@ uilo-rules check [options] # 只读：运行当前目标适用的全部校验
 - 每组索引只写一次绝对基准目录，条目只写文档 ID；必读门禁输出绝对文件路径。
 - 原子写入、幂等；`--dry-run` 只输出计划、不写盘，有待写入文件时退出码为 `1`。
 - `--workspace` 同时构建工作区内嵌套规则仓的规则文档；嵌套仓使用各自 `uilo.config.*` 的 `outputs`、`always` 与 `sources`，并把各自仓根解析为绝对路径。
-- 构建先预检配置与 `sources` 扫描、frontmatter、重名/重复 ID、`always` 解析；预检失败不写盘。构建不执行组件或 i18n 校验；需要校验请显式运行 `uilo-rules check`。
+- 构建先预检配置与 `sources` 扫描、frontmatter、重名/重复 ID、`always` 解析与正文预算；预检或超限失败不写盘。构建不执行组件或 i18n 校验；需要校验请显式运行 `uilo-rules check`。
 
 ### 检查命令（`check`）与 facet
 
@@ -312,7 +339,7 @@ uilo-rules check [options] # 只读：运行当前目标适用的全部校验
 - `build`：`--dry-run` 只展示将写入 / 更新的规则文档；`--workspace` 纳入嵌套规则仓。
 - `check`：`--only <facets>`、`--skip <facets>`、`--categories <list>`（组件分类列表，仅 `components` facet 生效）、`--strict`（把 warning 提升为失败）、`--workspace`（把嵌套规则仓纳入 `agents` 检查）。`--only` 与 `--skip` 同时包含同一 facet 时返回退出码 `2`。
 
-命令仅保留 `build`（默认）与 `check`；配置字段仅支持 `always`、`outputs` 与 `sources`。
+命令仅保留 `build`（默认）与 `check`；配置字段仅支持 `always`、`outputs`、`sources` 与 `limit`。
 
 ### 输出与退出码
 
@@ -358,10 +385,12 @@ import {
   collectRuleSources,
   collectRules,
   composeAgents,
+  DEFAULT_RULE_LIMIT,
   isRulesRepo,
   parseFrontmatter,
   readRulesConfig,
   RULE_DOCUMENT_FILES,
+  ruleBodyLimitError,
   ruleOutputFiles,
   validateRules,
   writeAgentsIndex,
@@ -377,13 +406,15 @@ buildRuleDocuments(process.cwd(), entries, config);
 - `isRulesRepo(root)`：判断是否为规则源仓库（`package.json` name 为 `agent-rules`）。
 - `collectRuleSources(root, config?, options?)`：按 `rules.sources` 扫描，返回 `{ config, groups, inlineBlocks, entries, alwaysEntries, missing, errors, stats }`；每组含 `name`、可选 `desc`、统一绝对 `baseDir` 与按 ID / 路径排序的 `entries`；`entries` 含 `id`、`name`、`description`、`title`、`path`、`absPath`、`source`。
 - `collectRules(root, options?)`：扫描配置的索引文档（不含 inline 源正文），返回 `{ rules, missing, stats }`；`options` 支持 `stateDir`、`useCache`。
-- `readRulesConfig(root)`：读取并规范化 `uilo.config.*` 的 `rules` 段，返回 `{ always, outputs, sources, error }`；`sources` 省略时展开为内置默认源。
+- `readRulesConfig(root)`：读取并规范化 `uilo.config.*` 的 `rules` 段，返回 `{ always, outputs, sources, limit, error }`；`sources` 省略时展开为内置默认源，`limit` 默认 `16384`。
 - `ruleOutputFiles(config)`：返回配置的规则文档输出列表，未配置时回退 `['AGENTS.md']`。
-- `validateRules(root)`：返回 `{ errors, rules }`，不修改文件；校验配置、sources 扫描、frontmatter、重复与体积。
+- `validateRules(root)`：返回 `{ errors, rules }`，不修改文件；校验配置、sources 扫描、frontmatter、重复与正文预算。
 - `composeAgents(root, rules, config, options?)`：返回规则文档全文（必读门禁、inline 正文与按需索引）；`withIndex: false` 时不计按需索引。
 - `agentsBodyBytes(root, rules, config)`：返回不含按需索引时的 UTF-8 字节数。
-- `buildRuleDocuments(root, rules, config, options?)`：预检配置与 sources 后按配置（或 `options.files` 覆盖）构建规则文档，返回变化文件列表；`dryRun: true` 不写盘。
+- `ruleBodyLimitError(root, rules, config, inlineBlocks?)`：超过 `rules.limit` 时返回错误文本，否则返回 `null`。
+- `buildRuleDocuments(root, rules, config, options?)`：预检配置、sources 与正文预算后按配置（或 `options.files` 覆盖）构建规则文档，返回变化文件列表；`dryRun: true` 不写盘。
 - `writeAgentsIndex(root, rules, config, file?)`：兼容的单文件写入 API，原子写入 `AGENTS.md`（或指定文件）并返回绝对路径。
+- `DEFAULT_RULE_LIMIT`：规则入口正文默认预算常量 `16384`（字节）。
 - `RULE_DOCUMENT_FILES`：支持的规则文档文件名常量 `['AGENTS.md', 'CLAUDE.md']`。
 - `RULE_THEME_NAMES`：内置规则主题目录名常量。类型 `RuleSource`、`NormalizedRuleSource`、`RuleEntry`、`RuleSourceGroup`、`InlineSourceBlock`、`CollectRuleSourcesResult`、`RulesConfigResult` 等见 API 参考。
 
@@ -417,7 +448,7 @@ pnpm exec uilo-rules build --workspace
 
 **inline 与索引冲突**：同一 source 内 inline 命中后不进索引；跨 source 重复命中或与 `always` 冲突会报错，合并或移除其中一个源。
 
-**16KB 正文超限**：生成说明、`always` 门禁与所有 inline 正文合计上限 16384 字节；把大块内容改为索引源（`inline` 省略或 `false`），只在必读门禁保留入口文件。
+**正文超过 `rules.limit`**：生成说明、`always` 门禁与所有 inline 正文计入预算，默认 16384 字节，可在 `rules` 配置中调整 `limit`（UTF-8 字节）；超限时先精简 inline 源或改为索引源（`inline` 省略或 `false`），只在必读门禁保留入口文件，确有需要再调高 `rules.limit`。按需索引不计入。
 
 **Claude Code 没读 `AGENTS.md`**：Claude Code 在同目录存在 `CLAUDE.md` 时优先读 `CLAUDE.md`；把 `outputs` 配成 `['AGENTS.md', 'CLAUDE.md']`，并确认生成物未被忽略到读取范围之外。
 
@@ -598,6 +629,23 @@ agentsBodyBytes(root: string, rules: RuleEntry[], config: RulesConfigResult | Re
 
 **返回值**：`number`
 
+#### `ruleBodyLimitError`
+
+```ts
+ruleBodyLimitError(root: string, rules: RuleEntry[], config: RulesConfigResult | Record<string, unknown>, inlineBlocks?: InlineSourceBlock[]): string | null
+```
+
+返回规则文档正文超限错误；未超限时返回 null。
+
+| 参数            | 类型                                           | 默认值 | 说明 |
+| --------------- | ---------------------------------------------- | ------ | ---- |
+| `root`          | `string`                                       | —      | —    |
+| `rules`         | `RuleEntry[]`                                  | —      | —    |
+| `config`        | `RulesConfigResult \| Record<string, unknown>` | —      | —    |
+| `inlineBlocks?` | `InlineSourceBlock[]`                          | —      | —    |
+
+**返回值**：`string | null`
+
 #### `ruleOutputFiles`
 
 ```ts
@@ -648,10 +696,11 @@ writeAgentsIndex(root: string, rules: RuleEntry[], config: RulesConfigResult | R
 
 ### 变量
 
-| 变量                  | 类型                            | 值  | 说明                   |
-| --------------------- | ------------------------------- | --- | ---------------------- |
-| `RULE_THEME_NAMES`    | `readonly string[]`             | —   | 内置规则主题目录名。   |
-| `RULE_DOCUMENT_FILES` | `readonly RuleDocumentTarget[]` | —   | 支持的规则文档文件名。 |
+| 变量                  | 类型                            | 值  | 说明                                 |
+| --------------------- | ------------------------------- | --- | ------------------------------------ |
+| `RULE_THEME_NAMES`    | `readonly string[]`             | —   | 内置规则主题目录名。                 |
+| `DEFAULT_RULE_LIMIT`  | `number`                        | —   | 规则文档正文默认预算（16384 字节）。 |
+| `RULE_DOCUMENT_FILES` | `readonly RuleDocumentTarget[]` | —   | 支持的规则文档文件名。               |
 
 ### 类型定义
 
@@ -726,6 +775,7 @@ frontmatter 解析结果。
 | `always`  | `string[]`               | `—`    | 必读规则选择器（文档 ID 或仓库内路径）。         |
 | `outputs` | `RuleDocumentTarget[]`   | `—`    | 构建输出的规则文档；省略时默认 `['AGENTS.md']`。 |
 | `sources` | `NormalizedRuleSource[]` | `—`    | 规范化后的文档源；省略配置时使用内置默认源。     |
+| `limit`   | `number`                 | `—`    | 规则文档正文预算（UTF-8 字节），默认 16384。     |
 | `error`   | `string \| null`         | `—`    | 配置加载或校验错误；成功为 null。                |
 
 #### `InlineSourceFile`

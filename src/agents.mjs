@@ -6,6 +6,7 @@ import {
   collectRuleSources,
   composeAgents,
   readRulesConfig,
+  ruleBodyLimitError,
   ruleOutputFiles,
 } from './index.mjs';
 
@@ -95,8 +96,13 @@ const checkPackage = (repo, rel, fail, warn) => {
   }
 };
 
-const syncAgentsFile = ({ repo, rel, rules, config, ctx }) => {
+const syncAgentsFile = ({ repo, rel, rules, config, inlineBlocks, ctx }) => {
   const { options, fail, actions, fixes } = ctx;
+  const limitError = ruleBodyLimitError(repo, rules, config, inlineBlocks);
+  if (limitError) {
+    fail(rel === '.' ? limitError : `${rel}: ${limitError}`);
+    return;
+  }
   const expected = composeAgents(repo, rules, config);
   for (const file of ruleOutputFiles(config)) {
     const target = path.join(repo, file);
@@ -159,7 +165,7 @@ const loadRepoSettings = ({ repo, rel, ctx }) => {
     for (const message of scan.errors) fail(`${rel}: ${message}`);
     return null;
   }
-  const { entries: rules } = scan;
+  const { entries: rules, inlineBlocks } = scan;
   if (rules.length === 0) {
     fail(`${rel} 未解析到规则（检查 docs/agents 挂载）`);
     return null;
@@ -167,7 +173,7 @@ const loadRepoSettings = ({ repo, rel, ctx }) => {
   if (ctx.validate && !fs.existsSync(path.join(repo, 'AGENTS.project.md'))) {
     warn(`${rel} 缺少 AGENTS.project.md（可选），仅生成按需索引`);
   }
-  return { rules, config };
+  return { rules, config, inlineBlocks };
 };
 
 const syncRepo = (repo, rel, ctx) => {

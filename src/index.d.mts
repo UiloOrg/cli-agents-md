@@ -82,6 +82,8 @@ export interface RulesConfigResult {
   outputs: RuleDocumentTarget[];
   /** 规范化后的文档源；省略配置时使用内置默认源。 @en Normalized document sources; built-in defaults when omitted. */
   sources: NormalizedRuleSource[];
+  /** 规则文档正文预算（UTF-8 字节），默认 16384。 @en Rule document body budget in UTF-8 bytes; defaults to 16384. */
+  limit: number;
   /** 配置加载或校验错误；成功为 null。 @en Config load or validation error; null on success. */
   error: string | null;
 }
@@ -204,6 +206,9 @@ export interface ComposeAgentsOptions {
 /** 内置规则主题目录名。 @en Built-in rule theme directory names. */
 export declare const RULE_THEME_NAMES: readonly string[];
 
+/** 规则文档正文默认预算（16384 字节）。 @en Default rule document body budget (16384 bytes). */
+export declare const DEFAULT_RULE_LIMIT: number;
+
 /** 支持的规则文档文件名。 @en Supported rule document file names. */
 export declare const RULE_DOCUMENT_FILES: readonly RuleDocumentTarget[];
 
@@ -270,6 +275,17 @@ export declare function agentsBodyBytes(
   rules: RuleEntry[],
   config: RulesConfigResult | Record<string, unknown>,
 ): number;
+
+/**
+ * 返回规则文档正文超限错误；未超限时返回 null。
+ * @en Return the rule document body limit error, or null when within budget.
+ */
+export declare function ruleBodyLimitError(
+  root: string,
+  rules: RuleEntry[],
+  config: RulesConfigResult | Record<string, unknown>,
+  inlineBlocks?: InlineSourceBlock[],
+): string | null;
 
 /**
  * 读取配置的规则文档输出目标；未配置时回退 `AGENTS.md`。

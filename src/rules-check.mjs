@@ -7,6 +7,7 @@ import { createRulesCli } from './cli-i18n.mjs';
 import {
   agentsBodyBytes,
   collectRuleSources,
+  DEFAULT_RULE_LIMIT,
   isRulesRepo,
   readRulesConfig,
   ruleOutputFiles,
@@ -166,10 +167,11 @@ const checkSize = (file, label, maxBytes, warn) => {
   if (size > maxBytes) warn(`${label} 超过 ${maxBytes} 字节（当前 ${size} 字节）`);
 };
 
-const checkAgentsSize = (root, rules, config, warn) => {
+const checkAgentsSize = (root, rules, config, fail) => {
   const size = agentsBodyBytes(root, rules, config);
-  if (size > 16 * 1024) {
-    warn(`AGENTS.md 正文超过 16384 字节（当前 ${size} 字节）`);
+  const limit = config.limit ?? DEFAULT_RULE_LIMIT;
+  if (size > limit) {
+    fail(`AGENTS.md 正文超过 ${limit} 字节（当前 ${size} 字节；rules.limit 可调整）`);
   }
 };
 
@@ -266,7 +268,7 @@ const checkTheme = (ctx, theme, files) => {
 };
 
 const checkAgentsFile = (ctx) => {
-  const { root, files, rules, config, isRuleRoot, fail, warn } = ctx;
+  const { root, files, rules, config, isRuleRoot, fail } = ctx;
   const existing = [];
   for (const file of files) {
     const target = path.join(root, file);
@@ -280,7 +282,7 @@ const checkAgentsFile = (ctx) => {
   }
   if (!config.error && existing.length > 0) {
     try {
-      checkAgentsSize(root, rules, config, warn);
+      checkAgentsSize(root, rules, config, fail);
     } catch (error) {
       fail(error.message);
     }

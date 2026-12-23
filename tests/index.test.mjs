@@ -91,6 +91,29 @@ test('readRulesConfig 默认 outputs 为 AGENTS.md 并校验 outputs', () => {
   }
 });
 
+test('readRulesConfig 默认 limit 为 16384 并校验正整数配置', () => {
+  const root = makeProject();
+  try {
+    assert.equal(readRulesConfig(root).limit, 16384);
+
+    write(root, CONFIG_FILE, JSON.stringify({ rules: { always: [], limit: 24 * 1024 } }));
+    const custom = readRulesConfig(root);
+    assert.equal(custom.error, null);
+    assert.equal(custom.limit, 24 * 1024);
+
+    for (const limit of [0, -1, 1.5, '16384', null, true]) {
+      write(root, CONFIG_FILE, JSON.stringify({ rules: { always: [], limit } }));
+      assert.match(
+        readRulesConfig(root).error,
+        /rules\.limit 必须是正整数（字节）/,
+        `expected invalid limit: ${String(limit)}`,
+      );
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('collectRules 扫描三层并排除 README/AGENTS', () => {
   const root = makeProject();
   try {
