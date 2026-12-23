@@ -5,6 +5,7 @@ import {
   buildRuleDocuments,
   collectRuleSources,
   composeAgents,
+  isRulesRepo,
   readRulesConfig,
   ruleBodyLimitError,
   ruleOutputFiles,
@@ -193,7 +194,8 @@ const loadRepoSettings = ({ repo, rel, ctx }) => {
 };
 
 const syncRepo = (repo, rel, ctx) => {
-  if (!fs.existsSync(path.join(repo, 'docs', 'agents'))) return;
+  const hasMountedRules = fs.existsSync(path.join(repo, 'docs', 'agents'));
+  if (!hasMountedRules && !isRulesRepo(repo)) return;
   const loaded = loadRepoSettings({ repo, rel, ctx });
   if (!loaded) return;
   const payload = { repo, rel, ...loaded, ctx };

@@ -6,6 +6,7 @@ import test from 'node:test';
 
 import { defaultRules } from '@uilo/config/rules';
 
+import { runAgents } from '../src/agents.mjs';
 import { collectRuleSources, composeAgents, readRulesConfig } from '../src/index.mjs';
 
 const makeRoot = (t) => {
@@ -301,6 +302,20 @@ test('target 不能是 custom 或 inline 源，文档 ID/描述/唯一性必须�
       message.includes('target 不能是 inline 源：公共规则'),
     ),
   );
+});
+
+test('公开规则源仓根目录可独立构建规则文档', (t) => {
+  const root = makeRoot(t);
+  write(root, 'package.json', JSON.stringify({ name: 'agent-rules' }));
+  write(root, 'README.md', '# Agent Rules\n');
+  write(root, 'core/a.md', front({ name: 'rule-a', description: '规则 A' }));
+  write(root, 'testing/b.md', front({ name: 'rule-b', description: '规则 B' }));
+  const result = runAgents({ root, mode: 'write', workspace: false, validate: false });
+  assert.deepEqual(result.failures, []);
+  const agents = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  assert.match(agents, /### 公共规则/);
+  assert.match(agents, /- `core\/a` — 规则 A/);
+  assert.match(agents, /- `testing\/b` — 规则 B/);
 });
 
 test('同一 target+ID 只允许一份定制，target 文档不得引用定制层路径', (t) => {
