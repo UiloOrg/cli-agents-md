@@ -50,10 +50,10 @@ const declaredPaths = (repo) => {
 
 const checkStandaloneMounts = (repo, rel, fail) => {
   const declared = declaredPaths(repo);
-  const agentsDir = path.join(repo, 'docs', 'agents');
-  for (const entry of fs.readdirSync(agentsDir, { withFileTypes: true })) {
+  const publicDir = path.join(repo, 'docs', 'agents');
+  for (const entry of fs.readdirSync(publicDir, { withFileTypes: true })) {
     if (entry.name === 'AGENTS.md') continue;
-    const abs = path.join(agentsDir, entry.name);
+    const abs = path.join(publicDir, entry.name);
     let stat;
     try {
       stat = fs.statSync(abs);
@@ -63,6 +63,22 @@ const checkStandaloneMounts = (repo, rel, fail) => {
     if (!stat.isDirectory()) continue;
     const posix = `docs/agents/${entry.name}`;
     if (!declared.has(posix)) fail(`${rel}/${posix} 未在 .gitmodules 注册为规则 submodule`);
+  }
+  const customDir = path.join(repo, 'docs', 'agents.custom');
+  if (!fs.existsSync(customDir)) return;
+  if (declared.has('docs/agents.custom')) return;
+  for (const entry of fs.readdirSync(customDir, { withFileTypes: true })) {
+    if (entry.name === 'AGENTS.md') continue;
+    const abs = path.join(customDir, entry.name);
+    let stat;
+    try {
+      stat = fs.statSync(abs);
+    } catch {
+      continue;
+    }
+    if (!stat.isDirectory()) continue;
+    const posix = `docs/agents.custom/${entry.name}`;
+    if (!declared.has(posix)) fail(`${rel}/${posix} 未在 .gitmodules 注册为定制规则 submodule`);
   }
 };
 

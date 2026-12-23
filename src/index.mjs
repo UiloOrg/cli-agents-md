@@ -178,6 +178,7 @@ const cloneDefaultSource = (source) => ({
   ...(Array.isArray(source.glob) ? { glob: [...source.glob] } : {}),
   ...(Array.isArray(source.exclude) ? { exclude: [...source.exclude] } : {}),
   ...(Array.isArray(source.inline) ? { inline: [...source.inline] } : {}),
+  ...(source.custom && typeof source.custom === 'object' ? { custom: { ...source.custom } } : {}),
 });
 
 const defaultRuleSources = (root) => {
@@ -197,7 +198,7 @@ const normalizeSourcesConfig = (rawSources, rootAbs, errors) => {
   rawSources.forEach((item, index) => {
     const prefix = `uilo.config rules.sources[${index}]`;
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      errors.push(`${prefix} 必须是 { name, desc?, glob, exclude?, inline? } 对象`);
+      errors.push(`${prefix} 必须是 { name, desc?, glob, exclude?, inline?, custom? } 对象`);
       return;
     }
     const before = errors.length;
@@ -235,6 +236,35 @@ const normalizeSourcesConfig = (rawSources, rootAbs, errors) => {
         }
       } else {
         errors.push(`${prefix}.inline 必须是布尔值或非空选择器字符串数组`);
+      }
+    }
+
+    let custom = false;
+    let customTarget;
+    if (item.custom !== undefined) {
+      if (typeof item.custom === 'boolean') {
+        if (item.custom) {
+          custom = true;
+          customTarget = '公共规则';
+        }
+      } else if (item.custom && typeof item.custom === 'object' && !Array.isArray(item.custom)) {
+        const unknownKeys = Object.keys(item.custom).filter((key) => key !== 'target');
+        if (unknownKeys.length > 0) {
+          errors.push(`${prefix}.custom 仅支持 target 字段`);
+        } else if (
+          item.custom.target !== undefined &&
+          (typeof item.custom.target !== 'string' || !item.custom.target.trim())
+        ) {
+          errors.push(`${prefix}.custom.target 必须是非空字符串`);
+        } else {
+          custom = true;
+          customTarget = item.custom.target?.trim() || '公共规则';
+        }
+      } else {
+        errors.push(`${prefix}.custom 必须是布尔值或 { target?: string } 对象`);
+      }
+      if (custom && item.inline !== undefined && item.inline !== false) {
+        errors.push(`${prefix}.custom 不能与 inline 同时使用`);
       }
     }
 
@@ -298,6 +328,8 @@ const normalizeSourcesConfig = (rawSources, rootAbs, errors) => {
         glob,
         exclude,
         inline,
+        custom,
+        ...(custom ? { customTarget } : {}),
         optional: item.optional === true,
       });
     }
@@ -640,6 +672,7 @@ export function collectRuleSources(root, rawConfig, options = {}) {
   const missing = [];
   const inlineBlocksWithSource = [];
   const groups = [];
+  const customBindings = [];
   const stats = { parsedFiles: 0, totalFiles: 0 };
   if (config.error) {
     return {
@@ -648,6 +681,7 @@ export function collectRuleSources(root, rawConfig, options = {}) {
       inlineBlocks: [],
       entries: [],
       alwaysEntries: [],
+      customBindings,
       missing,
       errors,
       stats,
@@ -839,6 +873,70 @@ export function collectRuleSources(root, rawConfig, options = {}) {
     if (group.entries.length > 0) groups.push(group);
   }
 
+  const sourceByName = new Map(
+    plan.map(({ source, sourceIndex }) => [source.name, { source, sourceIndex }]),
+  );
+  const groupByName = new Map(groups.map((group) => [group.name, group]));
+  const pairOwners = new Map();
+  for (const { source, sourceIndex } of plan) {
+    if (!source.custom) continue;
+    const customEntries = groupByName.get(source.name)?.entries ?? [];
+    if (customEntries.length === 0) continue;
+    const targetName = source.customTarget;
+    const prefix = `uilo.config rules.sources[${sourceIndex}]（${source.name}）.custom`;
+    const targetPlan = sourceByName.get(targetName);
+    if (!targetPlan) {
+      const hint =
+        targetName === '公共规则'
+          ? "（默认 target 公共规则 不存在，请显式设置 custom: { target: '...' }）"
+          : '';
+      errors.push(`${prefix}: target 分组不存在：${targetName}${hint}`);
+      continue;
+    }
+    if (targetPlan.source.custom) {
+      errors.push(`${prefix}: target 不能是 custom 源：${targetName}`);
+      continue;
+    }
+    if (targetPlan.source.inline === true || Array.isArray(targetPlan.source.inline)) {
+      errors.push(`${prefix}: target 不能是 inline 源：${targetName}`);
+      continue;
+    }
+    const targetGroup = groupByName.get(targetName);
+    if (!targetGroup || targetGroup.entries.length === 0) {
+      errors.push(`${prefix}: target 源未匹配到任何文档：${targetName}`);
+      continue;
+    }
+    customBindings.push({ source: source.name, target: targetName });
+    const targetById = new Map(targetGroup.entries.map((entry) => [entry.id, entry]));
+    for (const customEntry of customEntries) {
+      const targetEntry = targetById.get(customEntry.id);
+      if (!targetEntry) {
+        errors.push(
+          `${customEntry.path}: 项目定制文档 ID 未在 target 分组「${targetName}」中找到：${customEntry.id}`,
+        );
+        continue;
+      }
+      const pairKey = `${targetName}\0${customEntry.id}`;
+      if (pairOwners.has(pairKey)) {
+        errors.push(
+          `目标分组「${targetName}」文档 ID ${customEntry.id} 存在多个项目定制文档（${pairOwners.get(pairKey)}、${customEntry.path}）`,
+        );
+      } else {
+        pairOwners.set(pairKey, customEntry.path);
+      }
+      const expected = `项目差异：${String(targetEntry.description ?? '').trim()}`;
+      if (String(customEntry.description ?? '').trim() !== expected) {
+        errors.push(`${customEntry.path}: 项目定制 description 必须为「${expected}」`);
+      }
+      const targetText = fs.readFileSync(path.resolve(rootAbs, targetEntry.path), 'utf8');
+      if (targetText.includes(customEntry.path)) {
+        errors.push(
+          `${targetEntry.path}: target 规则文件不得引用项目定制文档：${customEntry.path}`,
+        );
+      }
+    }
+  }
+
   if (useCache) writeJson(path.join(stateDir, 'rules-index.json'), nextCache);
 
   const inlineBlocks = inlineBlocksWithSource
@@ -857,6 +955,7 @@ export function collectRuleSources(root, rawConfig, options = {}) {
     inlineBlocks,
     entries,
     alwaysEntries,
+    customBindings,
     missing,
     errors: [...new Set(errors)],
     stats,
@@ -910,7 +1009,13 @@ const buildGateSection = (alwaysEntries) => {
 const DEFAULT_INDEX_DESC =
   '按各条目 description 判断是否与当前任务相关；命中后读取基准目录下对应文件全文，未命中不必通读。';
 
-const buildIndexSection = (groups) => {
+const buildBindingLines = (bindings) =>
+  bindings.map(
+    ({ source, target }) =>
+      `- 「${source}」↔「${target}」：同名 ID 必须成对读取；命中其中任一条时必须同时读取该 ID 在两组下的全部条目（无论位于必读门禁还是按需索引），缺少任一视为未执行该规则。`,
+  );
+
+const buildIndexSection = (groups, bindings = []) => {
   if (groups.length === 0) return '';
   const sections = groups.map((group) => {
     const lines = [`### ${group.name}`, ''];
@@ -924,10 +1029,14 @@ const buildIndexSection = (groups) => {
     }
     return lines.join('\n');
   });
+  const bindingBlock = bindings.length
+    ? ['', '规则绑定（强制）：', ...buildBindingLines(bindings)]
+    : [];
   return [
     '## 按需索引',
     '',
     DEFAULT_INDEX_DESC,
+    ...bindingBlock,
     ...sections.flatMap((section) => ['', section]),
   ].join('\n');
 };
@@ -947,7 +1056,7 @@ export const composeAgents = (root, _rules, config, { withIndex = true } = {}) =
       entries: group.entries.filter((entry) => !alwaysPaths.has(entry.path)),
     }))
     .filter((group) => group.entries.length > 0);
-  const index = withIndex ? buildIndexSection(indexGroups) : '';
+  const index = withIndex ? buildIndexSection(indexGroups, scan.customBindings) : '';
   return [AGENTS_NOTE, gate, inline, index].filter(Boolean).join('\n\n') + '\n';
 };
 

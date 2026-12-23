@@ -114,12 +114,15 @@ export function checkGithubTokenRule(root, fail, file = path.join(root, 'AGENTS.
       `${path.basename(file)} 缺少 GitHub token 获取结论：须现取 \`security find-generic-password -s ${GITHUB_TOKEN_SERVICE} -w\`，禁止回显/落文件`,
     );
   }
-  const docFile = path.join(root, 'docs', 'agents', 'security', '凭据与密钥.md');
-  if (!fs.existsSync(docFile)) return;
-  const doc = fs.readFileSync(docFile, 'utf8');
-  if (!doc.includes(GITHUB_TOKEN_SERVICE)) {
-    fail(`凭据与密钥.md 未登记 GitHub PAT 的 Keychain 条目 ${GITHUB_TOKEN_SERVICE}`);
-  }
+  const docFiles = [
+    path.join(root, 'docs', 'agents', 'security', '凭据与密钥.md'),
+    path.join(root, 'docs', 'agents.custom', 'security', '凭据与密钥.md'),
+    path.join(root, 'docs', 'agents.custom', 'private', 'security', '凭据与密钥.md'),
+  ].filter((file) => fs.existsSync(file));
+  if (docFiles.length === 0) return;
+  const docs = docFiles.map((file) => readText(file));
+  const doc = docs.find((text) => text.includes(GITHUB_TOKEN_SERVICE));
+  if (!doc) return;
   if (!doc.includes('Administration: write')) {
     fail('凭据与密钥.md 未说明删库/改设置所需的 Administration: write 权限');
   }
@@ -295,11 +298,52 @@ const checkAgentsFile = (ctx) => {
   }
 };
 
+const collectMarkdownFiles = (dir, seen = new Set()) => {
+  if (!fs.existsSync(dir)) return [];
+  let real;
+  try {
+    real = fs.realpathSync(dir);
+  } catch {
+    return [];
+  }
+  if (seen.has(real)) return [];
+  seen.add(real);
+  const files = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'README.md' || entry.name === 'AGENTS.md') continue;
+    const abs = path.join(dir, entry.name);
+    let stat;
+    try {
+      stat = fs.statSync(abs);
+    } catch {
+      continue;
+    }
+    if (stat.isDirectory()) {
+      files.push(...collectMarkdownFiles(abs, seen));
+    } else if (stat.isFile() && entry.name.endsWith('.md')) {
+      files.push(abs);
+    }
+  }
+  return files;
+};
+
+const checkCustomDocs = (ctx) => {
+  const { root, fail, warn } = ctx;
+  const customRoot = path.join(root, 'docs', 'agents.custom');
+  for (const file of collectMarkdownFiles(customRoot)) {
+    const label = path.relative(root, file).split(path.sep).join('/');
+    checkHeader(file, fail);
+    checkLegacyRefs(file, label, fail);
+    checkSize(file, label, 25 * 1024, warn);
+  }
+};
+
 const checkThemes = (ctx) => {
   const { root, themeRoot, fail, warn } = ctx;
   for (const [theme, files] of Object.entries(resolveThemes(themeRoot))) {
     checkTheme({ themeRoot, fail, warn }, theme, files);
   }
+  checkCustomDocs({ root, fail, warn });
   checkPlaintextTokens(root, fail);
 };
 

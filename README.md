@@ -139,7 +139,7 @@ The `rules` section is read from the first existing file in the repository root 
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `always`  | Required-reading selectors: document ID, repository-relative path or repository-contained absolute path; rendered as the gate with absolute paths and excluded from the index; duplicate IDs match all; unmatched selectors are skipped |
 | `outputs` | Rule documents to build, only `AGENTS.md` / `CLAUDE.md`; defaults to `['AGENTS.md']`; invalid, empty or duplicate values fail validation                                                                                                |
-| `sources` | Document sources: `{ name, desc?, glob, exclude?, inline? }[]`; built-in defaults are used when omitted                                                                                                                                 |
+| `sources` | Document sources: `{ name, desc?, glob, exclude?, inline?, custom?, optional? }[]`; built-in defaults are used when omitted                                                                                                             |
 | `limit`   | Rule entry body budget in UTF-8 bytes (positive integer); defaults to `16384`; counts the build note, required-reading gate and inline bodies only                                                                                      |
 | `error`   | Config load/validation error in the read result; null on success                                                                                                                                                                        |
 
@@ -192,6 +192,7 @@ rules: defineRulesConfig({
 - `glob` / `exclude` accept repository-relative or repository-contained absolute patterns; `~`, `..` and escaping the repository root are rejected; absolute patterns escaping the root fail.
 - Sources that produce indexed documents (`inline !== true`) must contain a wildcard, and multiple globs in one source must share one absolute base directory (the static prefix before the first wildcard); otherwise validation fails.
 - `inline` supports three forms: `false` / omitted (all indexed), `true` (all matched files inlined), and `string[]` (selector list that inlines only a subset of the group). Selectors accept document IDs (ID within the group base directory), repository-relative or repository-contained absolute `.md` paths, and repository-relative or absolute globs; empty arrays and selectors matching nothing fail validation.
+- `custom` is a boolean or `{ target?: string }` (default target `公共规则`); it marks a customization layer whose files share the target source's document ID and whose `description` is exactly `项目差异：` + the target rule's `description`. `custom` cannot be combined with `inline`; targets must be existing non-custom non-inline sources with matched documents. When a custom source has matched entries, the index emits one mandatory binding line per `source ↔ target` pair. `always` matches all entries with the same ID, so base and custom documents both enter the required-reading gate.
 - Inlined documents emit bodies directly and stay out of the index; frontmatter is validated and stripped into a blockquote note, while files without frontmatter (such as `AGENTS.project.md`) are emitted verbatim; multiple files are ordered by entry ID / path.
 - A document ID is the wildcard-matched path portion of the `glob`, joined with `/` in order and stripped of `.md`; any number of wildcard segments works; fixed literal segments are excluded from the ID.
 - A document has exactly one owner: inline matches within one source exit the index automatically; the same document matched by multiple inline sources, multiple indexed sources, or `always` is an error.
@@ -201,13 +202,16 @@ rules: defineRulesConfig({
 
 When `sources` is omitted, built-in default sources are used:
 
-| Order | `name`   | `glob`                        | Notes                              |
-| ----- | -------- | ----------------------------- | ---------------------------------- |
-| 1     | 项目说明 | `AGENTS.project.md`           | `inline: true`, emitted verbatim   |
-| 2     | 公共规则 | `docs/agents/**/*.md`         | excludes `README.md` / `AGENTS.md` |
-| 3     | 项目规则 | `docs/agents.project/**/*.md` | excludes `README.md` / `AGENTS.md` |
-| 4     | 本地说明 | `AGENTS.local.md`             | `inline: true`, emitted verbatim   |
-| 5     | 本地规则 | `docs/agents.local/**/*.md`   | excludes `README.md` / `AGENTS.md` |
+| Order | `name`       | `glob`                               | Notes                                                              |
+| ----- | ------------ | ------------------------------------ | ------------------------------------------------------------------ |
+| 1     | 项目说明     | `AGENTS.project.md`                  | `inline: true`, emitted verbatim                                   |
+| 2     | 公共规则     | `docs/agents/**/*.md`                | excludes `README.md` / `AGENTS.md`                                 |
+| 3     | 项目定制     | `docs/agents.custom/**/*.md`         | `custom: true`; excludes `README.md`, `AGENTS.md`, `private/`      |
+| 4     | 私有规则     | `docs/agents.custom/private/**/*.md` | excludes `README.md` / `AGENTS.md`; normal indexed source          |
+| 5     | 项目规则     | `docs/agents.project/**/*.md`        | excludes `README.md` / `AGENTS.md`                                 |
+| 6     | 项目规则定制 | `docs/agents.project.custom/**/*.md` | `custom: { target: '项目规则' }`; excludes `README.md`/`AGENTS.md` |
+| 7     | 本地说明     | `AGENTS.local.md`                    | `inline: true`, emitted verbatim                                   |
+| 8     | 本地规则     | `docs/agents.local/**/*.md`          | excludes `README.md` / `AGENTS.md`                                 |
 
 The rules source repository (`package.json` name `agent-rules`) defaults to `**/*.md` excluding `README.md` / `AGENTS.md`. Built-in sources are optional and absent files do not fail.
 

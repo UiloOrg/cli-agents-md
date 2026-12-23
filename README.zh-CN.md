@@ -192,6 +192,7 @@ rules: defineRulesConfig({
 - `glob` / `exclude` 支持仓库根相对模式或仓库内绝对模式；禁止 `~`、`..` 与越出仓库根；绝对路径越界报错。
 - 产生索引的源（`inline !== true`）必须包含通配符，且同组多个 glob 必须共享同一绝对基准目录（第一个通配符之前的静态前缀）；否则报错。
 - `inline` 支持三种形态：`false` / 省略（全部进入按需索引）、`true`（命中文件全部内联）、`string[]`（按选择器只内联组内部分文档）。选择器支持文档 ID（本组基准目录后的 ID）、仓库内相对/绝对 `.md` 路径、仓库根相对/绝对 glob；空数组与未命中任何文档的选择器报错。
+- `custom` 为布尔值或 `{ target?: string }`（默认 target 为 `公共规则`）：标记项目定制层，文件与目标规则同 ID，`description` 严格为 `项目差异：` + 目标规则 `description`；与 `inline` 互斥，target 必须是存在、非 custom、非 inline 且有条目的源。定制源有命中条目时，按需索引生成「custom 源 ↔ target 源」强制绑定行；`always` 按 ID 命中所有条目，基础与定制文档同时进入必读门禁。
 - 内联文档直接输出正文且不进入索引；有 frontmatter 时校验并剥离为引用块说明，无 frontmatter（如 `AGENTS.project.md`）原样输出；多个文件按条目 ID／路径排序拼接。
 - 文档 ID = `glob` 中通配符匹配到的路径段按顺序用 `/` 拼接并去掉 `.md`；无论多少通配符均不限制层级；固定字面段不入 ID。
 - 同一文档只能有一个归属：同一 source 内 inline 命中后自动退出索引；跨 source 被多个 inline 命中、被多个索引源命中，或与 `always` 冲突时报错。
@@ -201,13 +202,16 @@ rules: defineRulesConfig({
 
 省略 `sources` 时使用内置默认源：
 
-| 顺序 | `name`   | `glob`                        | 说明                         |
-| ---- | -------- | ----------------------------- | ---------------------------- |
-| 1    | 项目说明 | `AGENTS.project.md`           | `inline: true`，原样内联     |
-| 2    | 公共规则 | `docs/agents/**/*.md`         | 排除 `README.md`/`AGENTS.md` |
-| 3    | 项目规则 | `docs/agents.project/**/*.md` | 排除 `README.md`/`AGENTS.md` |
-| 4    | 本地说明 | `AGENTS.local.md`             | `inline: true`，原样内联     |
-| 5    | 本地规则 | `docs/agents.local/**/*.md`   | 排除 `README.md`/`AGENTS.md` |
+| 顺序 | `name`       | `glob`                               | 说明                                                           |
+| ---- | ------------ | ------------------------------------ | -------------------------------------------------------------- |
+| 1    | 项目说明     | `AGENTS.project.md`                  | `inline: true`，原样内联                                       |
+| 2    | 公共规则     | `docs/agents/**/*.md`                | 排除 `README.md`/`AGENTS.md`                                   |
+| 3    | 项目定制     | `docs/agents.custom/**/*.md`         | `custom: true`；排除 `README.md`、`AGENTS.md`、`private/`      |
+| 4    | 私有规则     | `docs/agents.custom/private/**/*.md` | 排除 `README.md`/`AGENTS.md`；普通索引源                       |
+| 5    | 项目规则     | `docs/agents.project/**/*.md`        | 排除 `README.md`/`AGENTS.md`                                   |
+| 6    | 项目规则定制 | `docs/agents.project.custom/**/*.md` | `custom: { target: '项目规则' }`；排除 `README.md`/`AGENTS.md` |
+| 7    | 本地说明     | `AGENTS.local.md`                    | `inline: true`，原样内联                                       |
+| 8    | 本地规则     | `docs/agents.local/**/*.md`          | 排除 `README.md`/`AGENTS.md`                                   |
 
 规则源仓库（`package.json` name 为 `agent-rules`）默认源为 `**/*.md`（排除 `README.md`/`AGENTS.md`）。默认源均为可选源，缺失不报错。
 
