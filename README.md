@@ -7,7 +7,6 @@ Builds AGENTS.md / CLAUDE.md rule documents from configured generic document sou
 **When to use**：Use to build rule documents, adopt public rule themes or onboard an existing project, index existing Skill or document directories, sync sub-repository indexes, or check conventions before commits or in CI.
 
 - Category: CLI
-- Since: 0.4.3
 - Repository: [UiloOrg/cli-agents-md](https://github.com/UiloOrg/cli-agents-md)
 - Documentation: [uiloorg.github.io/cli/cli/cli-agents-md](https://uiloorg.github.io/cli/cli/cli-agents-md)
 
