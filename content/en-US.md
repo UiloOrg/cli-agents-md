@@ -70,6 +70,33 @@ pnpm exec uilo-agents-md build --workspace
 pnpm exec uilo-agents-md check
 ```
 
+## Adopting public rule themes (recommended)
+
+This package builds and validates whatever you configure; it does not bundle rule bodies. Mount only the public rule themes that match the project instead of mounting everything:
+
+| Project traits                                         | Recommended themes                                                                                                                         |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Every repository                                       | `core`: architecture and repository boundaries, code and function conventions, versioning and compatibility, configuration and rule system |
+| Unit, integration or E2E tests and CI gates            | `testing`: test framework, environment and discipline, coverage, pre-release checklist                                                     |
+| Browser frontend, pages or component library           | `frontend`: styles, components, docs and examples, i18n, pages, overlays, mobile, states and skeletons                                     |
+| npm package, app version or deployment releases        | `release`: publishing and updates, operations and release                                                                                  |
+| Monorepo, multiple sub-repositories or parallel agents | `workspace`: batch operations and sub-agent collaboration                                                                                  |
+
+Mount only the themes you need (one language version per workspace; mounting multiple language sets duplicates document IDs / `name` values and fails validation):
+
+```bash
+git submodule add git@github.com:UiloOrg/agent-rules-core.git docs/agents/core
+git submodule add git@github.com:UiloOrg/agent-rules-testing.git docs/agents/testing
+git submodule add git@github.com:UiloOrg/agent-rules-frontend.git docs/agents/frontend
+git submodule add git@github.com:UiloOrg/agent-rules-release.git docs/agents/release
+git submodule add git@github.com:UiloOrg/agent-rules-workspace.git docs/agents/workspace
+git submodule update --init --recursive
+```
+
+Use the matching language repositories for your locale; Chinese repositories use the `-zh` suffix (for example `agent-rules-core-zh`). When `docs/agents` is empty you may instead mount the public parent repository `UiloOrg/agent-rules`, but never mount more than one language version in the same workspace.
+
+For existing projects that already contain hand-written `AGENTS.md` / `CLAUDE.md` or rules under `docs/agents`, move repository-specific content to the project layer first, then mount the public themes. See the [existing-project onboarding guide](https://uiloorg.github.io/cli/guide/agents-md/existing-project) for the full migration steps.
+
 ## Minimal project
 
 Default document sources use this layout:

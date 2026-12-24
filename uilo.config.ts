@@ -24,9 +24,9 @@ export default defineUiloConfig({
       },
       whenToUse: {
         'zh-CN':
-          '生成规则文档、接入已有 Skill 或其他文档目录、同步子仓索引，或在提交前 / CI 中检查规范时使用。',
+          '生成规则文档、接入公共规则主题或接入已有项目、接入已有 Skill 或其他文档目录、同步子仓索引，或在提交前 / CI 中检查规范时使用。',
         'en-US':
-          'Use to build rule documents, index existing Skill or document directories, sync sub-repository indexes, or check conventions before commits or in CI.',
+          'Use to build rule documents, adopt public rule themes or onboard an existing project, index existing Skill or document directories, sync sub-repository indexes, or check conventions before commits or in CI.',
       },
       kind: 'cli',
       name: '@uilo/cli-agents-md',

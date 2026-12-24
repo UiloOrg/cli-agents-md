@@ -4,7 +4,7 @@
 
 按配置的通用文档源构建 AGENTS.md / CLAUDE.md 规则文档（inline 正文、必读门禁、按组按需索引与绝对基准目录），并提供规则与组件结构校验。
 
-**何时使用**：生成规则文档、接入已有 Skill 或其他文档目录、同步子仓索引，或在提交前 / CI 中检查规范时使用。
+**何时使用**：生成规则文档、接入公共规则主题或接入已有项目、接入已有 Skill 或其他文档目录、同步子仓索引，或在提交前 / CI 中检查规范时使用。
 
 - 分类：命令行
 - 起始版本：0.4.3
@@ -86,6 +86,33 @@ pnpm exec uilo-agents-md build --workspace
 # 显式只读校验（CI 门禁）
 pnpm exec uilo-agents-md check
 ```
+
+## 接入公共规则主题（建议）
+
+本包只负责按配置构建与校验，不内置规则正文。建议按项目类型接入对应的公共规则主题，不必一次挂载全部主题：
+
+| 项目情况                             | 建议接入的主题                                                               |
+| ------------------------------------ | ---------------------------------------------------------------------------- |
+| 任意仓库                             | `core`：架构与仓库边界、代码与函数规范、版本与兼容、配置与规则体系           |
+| 有单元测试、集成测试、E2E 或 CI 门禁 | `testing`：测试框架、测试环境与纪律、覆盖率、发布前必测                      |
+| 浏览器前端、页面或组件库             | `frontend`：样式、组件、文档与示例、国际化、页面、浮层、移动端、状态与骨架屏 |
+| 发布 npm 包、应用版本或部署流程      | `release`：发布与更新、运维与发布                                            |
+| monorepo、多子仓或并行代理协作       | `workspace`：批处理与子代理并发协作                                          |
+
+按需挂载中文公开主题（同一 workspace 只挂一种语言版本，避免文档 ID / `name` 重复）：
+
+```bash
+git submodule add git@github.com:UiloOrg/agent-rules-core-zh.git docs/agents/core
+git submodule add git@github.com:UiloOrg/agent-rules-testing-zh.git docs/agents/testing
+git submodule add git@github.com:UiloOrg/agent-rules-frontend-zh.git docs/agents/frontend
+git submodule add git@github.com:UiloOrg/agent-rules-release-zh.git docs/agents/release
+git submodule add git@github.com:UiloOrg/agent-rules-workspace-zh.git docs/agents/workspace
+git submodule update --init --recursive
+```
+
+只接入实际需要的主题；`docs/agents` 为空时也可直接挂载公开父仓 `UiloOrg/agent-rules-zh`（英文环境使用对应语言仓），但不要同时挂载多个语言版本。
+
+已有项目已有手写 `AGENTS.md` / `CLAUDE.md` 或 `docs/agents` 规则时，先把仓库特有内容迁到项目层，再挂载公共主题，完整步骤见[已有项目接入指南](https://uiloorg.github.io/cli/zh-CN/guide/agents-md/existing-project)。
 
 ## 最小可运行项目
 
