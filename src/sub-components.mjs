@@ -2,7 +2,10 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const KIT_PACKAGES = 'packages/kit/packages';
-const SPEC_FILE = 'docs/agents/frontend/复合组件透传规范.md';
+const SPEC_FILES = [
+  'docs/agents.custom/frontend/复合组件透传规范.md',
+  'docs/agents/frontend/复合组件透传规范.md',
+];
 
 /** 重复实例或装饰元素不适用单实例透传；key 为「外层组件|内部组件」。 */
 export const DEFAULT_EXEMPTIONS = new Map([
@@ -206,8 +209,12 @@ export const checkSubComponents = ({
   exemptions = DEFAULT_EXEMPTIONS,
 } = {}) => {
   const composites = collectComposites(scanComponents(root, component), exemptions);
-  const spec = requireSpec ? readIfExists(join(root, SPEC_FILE)) : '';
-  if (requireSpec && !spec) report(`缺少规范文件：${SPEC_FILE}`);
+  const spec = requireSpec
+    ? SPEC_FILES.map((file) => readIfExists(join(root, file)))
+        .filter(Boolean)
+        .join('\n')
+    : '';
+  if (requireSpec && !spec) report(`缺少规范文件：${SPEC_FILES[1]}`);
   const statusOf = (name) => parseSpecRows(spec).find((row) => row.name === name)?.status;
 
   for (const composite of composites.values()) {

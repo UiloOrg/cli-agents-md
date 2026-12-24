@@ -101,6 +101,18 @@ test('实现完整时通过', async () => {
   });
 });
 
+test('合并公开与定制规范适用范围表', async () => {
+  await withTemp(async (root) => {
+    await writeInner(root);
+    await writeOuter(root);
+    await write(
+      join(root, 'docs/agents.custom/frontend/复合组件透传规范.md'),
+      '| 外层组件 | 直接内部组件 | 状态 |\n| --- | --- | --- |\n| `UOuter` | `UInner` | 已实现 |\n',
+    );
+    assert.deepEqual(run(root), []);
+  });
+});
+
 test('缺少 subComponents 实现时报错', async () => {
   await withTemp(async (root) => {
     await writeInner(root);
