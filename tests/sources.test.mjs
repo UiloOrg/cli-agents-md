@@ -16,7 +16,7 @@ import {
 } from '../src/index.mjs';
 
 const makeRoot = (t) => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'uilo-rules-sources-')));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'uilo-agents-md-sources-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 };

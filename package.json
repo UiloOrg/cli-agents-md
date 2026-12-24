@@ -1,10 +1,10 @@
 {
-  "name": "@uilo/cli-rules",
+  "name": "@uilo/cli-agents-md",
   "version": "0.4.3",
-  "description": "Uilo 规则文档构建器与校验 CLI",
+  "description": "Uilo AGENTS.md Builder 与校验 CLI",
   "type": "module",
   "bin": {
-    "uilo-rules": "./src/cli.mjs"
+    "uilo-agents-md": "./src/cli.mjs"
   },
   "exports": {
     ".": {
@@ -42,11 +42,11 @@
   "prettier": "@uilo/config/prettier",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/UiloOrg/cli-rules.git"
+    "url": "git+https://github.com/UiloOrg/cli-agents-md.git"
   },
-  "homepage": "https://uiloorg.github.io/cli/cli/cli-rules",
+  "homepage": "https://uiloorg.github.io/cli/cli/cli-agents-md",
   "bugs": {
-    "url": "https://github.com/UiloOrg/cli-rules/issues"
+    "url": "https://github.com/UiloOrg/cli-agents-md/issues"
   },
   "license": "UNLICENSED",
   "keywords": [
@@ -55,7 +55,9 @@
     "agents.md",
     "claude.md",
     "documentation",
-    "cli"
+    "cli",
+    "agents-md",
+    "builder"
   ],
   "publishConfig": {
     "access": "restricted"

@@ -1,6 +1,6 @@
-# Rules Builder @uilo/cli-rules
+# AGENTS.md Builder @uilo/cli-agents-md
 
-English | [简体中文](https://github.com/UiloOrg/cli-rules/blob/main/README.zh-CN.md)
+English | [简体中文](https://github.com/UiloOrg/cli-agents-md/blob/main/README.zh-CN.md)
 
 Builds AGENTS.md / CLAUDE.md rule documents from configured generic document sources (inline bodies, required-reading gate, grouped on-demand index and absolute base directories) and provides rule and component structure checks.
 
@@ -8,16 +8,16 @@ Builds AGENTS.md / CLAUDE.md rule documents from configured generic document sou
 
 - Category: CLI
 - Since: 0.4.3
-- Repository: [UiloOrg/cli-rules](https://github.com/UiloOrg/cli-rules)
-- Documentation: [uiloorg.github.io/cli/cli/cli-rules](https://uiloorg.github.io/cli/cli/cli-rules)
+- Repository: [UiloOrg/cli-agents-md](https://github.com/UiloOrg/cli-agents-md)
+- Documentation: [uiloorg.github.io/cli/cli/cli-agents-md](https://uiloorg.github.io/cli/cli/cli-agents-md)
 
 ## Install
 
 ```bash
-pnpm add @uilo/cli-rules
+pnpm add @uilo/cli-agents-md
 ```
 
-The default command is `build`: `uilo-rules` without a subcommand equals `uilo-rules build`. `check` runs validation only when invoked explicitly and never modifies generated files.
+The default command is `build`: `uilo-agents-md` without a subcommand equals `uilo-agents-md build`. `check` runs validation only when invoked explicitly and never modifies generated files.
 
 ## When rules start to accumulate
 
@@ -25,7 +25,7 @@ Rules grow with a project. A few conventions fit in `AGENTS.md` at first. As wor
 
 Moving those files into `docs/` shortens the entry but creates another gap: the agent no longer knows what exists, when to read it, or where its base directory is. Rules that were moved out often stop being found.
 
-`uilo-rules` keeps three kinds of information in the entry: always-on constraints, a must-read gate, and an on-demand index with descriptions. Nothing is deleted; content moves from “loaded every time” to “findable and read when relevant.”
+`uilo-agents-md` keeps three kinds of information in the entry: always-on constraints, a must-read gate, and an on-demand index with descriptions. Nothing is deleted; content moves from “loaded every time” to “findable and read when relevant.”
 
 The entry body budget defaults to 16384 bytes and can be changed with `rules.limit`. It covers the build note, the required-reading gate, and inline bodies; the on-demand index is excluded, but it still enters context with the entry document, so entry count and `description` length still need to stay in check.
 
@@ -60,9 +60,9 @@ Use `inline` for the most critical constraints that must stay active; use `alway
 
 On-demand reading is progressive disclosure through a discoverable entry and agent-driven reads, not automatic semantic retrieval. It depends on clear `description` values, stable base directories and the agent following the entry instructions. Matching content still consumes context, no rule is guaranteed to be read, and it cannot replace always-on red lines.
 
-Compared with vector search: `uilo-rules` does not build a vector store or retrieve chunks by similarity. It writes “what exists, which base directory each group reads from, and what each document is for” into a static, reviewable entry that the agent uses to open complete files. Reading whole documents preserves ordering, hierarchy and surrounding constraints.
+Compared with vector search: `uilo-agents-md` does not build a vector store or retrieve chunks by similarity. It writes “what exists, which base directory each group reads from, and what each document is for” into a static, reviewable entry that the agent uses to open complete files. Reading whole documents preserves ordering, hierarchy and surrounding constraints.
 
-For repository rules and workflows with a manageable size and exact requirements, this deterministic index is more predictable and needs no extra service. Vector search is better suited to large, unstructured collections that cannot be enumerated and queries with fuzzy intent; it does not guarantee that critical red lines are recalled, so it should not replace `inline` or `always` gates. Both can coexist: `uilo-rules` organizes the rule entry, and a separate tool handles retrieval over large corpora.
+For repository rules and workflows with a manageable size and exact requirements, this deterministic index is more predictable and needs no extra service. Vector search is better suited to large, unstructured collections that cannot be enumerated and queries with fuzzy intent; it does not guarantee that critical red lines are recalled, so it should not replace `inline` or `always` gates. Both can coexist: `uilo-agents-md` organizes the rule entry, and a separate tool handles retrieval over large corpora.
 
 ## Design rationale
 
@@ -75,16 +75,16 @@ For repository rules and workflows with a manageable size and exact requirements
 ## Quick start
 
 ```bash
-pnpm add -D @uilo/cli-rules @uilo/config
+pnpm add -D @uilo/cli-agents-md @uilo/config
 
 # Build rule documents from config (default command; build may be omitted)
-pnpm exec uilo-rules
+pnpm exec uilo-agents-md
 
 # Build nested rule repositories in a monorepo
-pnpm exec uilo-rules build --workspace
+pnpm exec uilo-agents-md build --workspace
 
 # Explicit read-only check (CI gate)
-pnpm exec uilo-rules check
+pnpm exec uilo-agents-md check
 ```
 
 ## Minimal project
@@ -97,7 +97,7 @@ project/
 ├── uilo.config.ts
 ├── AGENTS.project.md            # default inline source: emitted verbatim
 ├── AGENTS.local.md              # optional default inline source (local only)
-├── AGENTS.md                    # generated by uilo-rules build (default output)
+├── AGENTS.md                    # generated by uilo-agents-md build (default output)
 ├── CLAUDE.md                    # optional: generated when outputs includes it
 ├── docs/agents/
 │   └── core/规则体系.md
@@ -219,9 +219,9 @@ docs/agents.project.custom/<topic>.md           # project-rule overrides (target
 ```
 
 ```bash
-pnpm add -D @uilo/cli-rules @uilo/config
-pnpm exec uilo-rules build                # build AGENTS.md
-pnpm exec uilo-rules check --only rules   # read-only rule/config validation
+pnpm add -D @uilo/cli-agents-md @uilo/config
+pnpm exec uilo-agents-md build                # build AGENTS.md
+pnpm exec uilo-agents-md check --only rules   # read-only rule/config validation
 ```
 
 - Default source order: project note → public rules → project customization → private rules → project rules → project rule customization → local note → local rules.
@@ -396,7 +396,7 @@ Build note → required-reading gate → inline bodies in `sources` order (entri
 Gate and index fragments in generated documents:
 
 ```md
-> 生成物：由 `uilo-rules build` 按 `uilo.config.*` 的 `rules` 配置生成，勿手改；修改规则文档或配置后重新运行 `uilo-rules build` 重建。
+> 生成物：由 `uilo-agents-md build` 按 `uilo.config.*` 的 `rules` 配置生成，勿手改；修改规则文档或配置后重新运行 `uilo-agents-md build` 重建。
 
 # 必读门禁（强制，先于一切操作）
 
@@ -440,9 +440,9 @@ Gate and index fragments in generated documents:
 ## Commands and common options
 
 ```bash
-uilo-rules                 # default: equivalent to build
-uilo-rules build [options] # build rule documents from config; supports --dry-run / --workspace
-uilo-rules check [options] # read-only: run all applicable checks
+uilo-agents-md                 # default: equivalent to build
+uilo-agents-md build [options] # build rule documents from config; supports --dry-run / --workspace
+uilo-agents-md check [options] # read-only: run all applicable checks
 ```
 
 ### Build command (`build`)
@@ -451,7 +451,7 @@ uilo-rules check [options] # read-only: run all applicable checks
 - Each index group declares one absolute base directory and entries only carry document IDs; the gate prints absolute file paths.
 - Atomic writes, idempotent; `--dry-run` prints the plan without writing and exits `1` when files would change.
 - `--workspace` also builds nested rule repositories in the workspace; each nested repository uses its own `uilo.config.*` `outputs`, `always` and `sources`, resolving its own root to absolute paths.
-- Build preflights config, `sources` scanning, frontmatter, duplicate names / IDs / documents, `always` resolution and the body budget; preflight failure or an over-budget body writes nothing. It does not run component or i18n checks; run `uilo-rules check` explicitly.
+- Build preflights config, `sources` scanning, frontmatter, duplicate names / IDs / documents, `always` resolution and the body budget; preflight failure or an over-budget body writes nothing. It does not run component or i18n checks; run `uilo-agents-md check` explicitly.
 
 ### Check command (`check`) and facets
 
@@ -508,7 +508,7 @@ Commands are limited to `build` (default) and `check`; config fields are limited
 
 ## Programmatic API
 
-The package root (`@uilo/cli-rules`) exports typed high-level APIs; CLI command internals are private:
+The package root (`@uilo/cli-agents-md`) exports typed high-level APIs; CLI command internals are private:
 
 ```ts
 import {
@@ -526,7 +526,7 @@ import {
   ruleOutputFiles,
   validateRules,
   writeAgentsIndex,
-} from '@uilo/cli-rules';
+} from '@uilo/cli-agents-md';
 
 const config = readRulesConfig(process.cwd());
 const { entries } = collectRuleSources(process.cwd(), config);
@@ -556,25 +556,25 @@ See the API reference at the end of this README for full signatures and fields.
 
 ```bash
 # CI read-only check: all applicable facets in one process
-pnpm exec uilo-rules check
+pnpm exec uilo-agents-md check
 
 # Only selected facets with machine-readable JSON
-pnpm exec uilo-rules check --only rules,agents --json
+pnpm exec uilo-agents-md check --only rules,agents --json
 
 # Check nested rule repositories in a monorepo
-pnpm exec uilo-rules check --only agents --workspace --json
+pnpm exec uilo-agents-md check --only agents --workspace --json
 
 # Local rule document build (default command; do not replace read-only check in CI)
-pnpm exec uilo-rules build
-pnpm exec uilo-rules build --workspace
+pnpm exec uilo-agents-md build
+pnpm exec uilo-agents-md build --workspace
 ```
 
-- After installing independently, a sub-repository can build rule documents with `uilo-rules build` and validate its `uilo.config.*` `rules` section, rule documents and component structure with `uilo-rules check`; root `pnpm test:rules` covers this package's tests and the rules pipeline.
+- After installing independently, a sub-repository can build rule documents with `uilo-agents-md build` and validate its `uilo.config.*` `rules` section, rule documents and component structure with `uilo-agents-md check`; root `pnpm test:rules` covers this package's tests and the rules pipeline.
 - Changing build or check behavior requires updating this package's tests and root rule tests.
 
 ## FAQ and troubleshooting
 
-**`check` reports missing or stale rule documents**: run `uilo-rules build` to regenerate; `check` is read-only and never writes.
+**`check` reports missing or stale rule documents**: run `uilo-agents-md build` to regenerate; `check` is read-only and never writes.
 
 **`sources` reports unmatched files**: explicit sources must match at least one file; confirm `glob` / `exclude` are root-relative, files end with `.md`, and they are not under skipped directories such as `node_modules`, `.git` or `dist`. Only default sources may be absent.
 
@@ -584,7 +584,7 @@ pnpm exec uilo-rules build --workspace
 
 **Claude Code does not read `AGENTS.md`**: Claude Code prefers `CLAUDE.md` when both files exist in the same directory; set `outputs` to `['AGENTS.md', 'CLAUDE.md']` and ensure generated files are where the agent reads.
 
-**Monorepo sub-repositories are not updated**: each sub-repository needs its own `uilo.config.*`; run `uilo-rules build --workspace` at the root and validate with `uilo-rules check --workspace`.
+**Monorepo sub-repositories are not updated**: each sub-repository needs its own `uilo.config.*`; run `uilo-agents-md build --workspace` at the root and validate with `uilo-agents-md check --workspace`.
 
 ## Conventions
 
@@ -596,11 +596,11 @@ pnpm exec uilo-rules build --workspace
 
 ## Commands
 
-### `uilo-rules`
+### `uilo-agents-md`
 
-Uilo rule document builder and check CLI
+Uilo AGENTS.md Builder and check CLI
 
-**Usage**: `uilo-rules [command] [options]`
+**Usage**: `uilo-agents-md [command] [options]`
 
 | Options      | Type    | Default | Description                              |
 | ------------ | ------- | ------- | ---------------------------------------- |
@@ -613,7 +613,7 @@ Uilo rule document builder and check CLI
 
 Build rule documents (AGENTS.md / CLAUDE.md) from config (default)
 
-**Usage**: `uilo-rules build [options]`
+**Usage**: `uilo-agents-md build [options]`
 
 | Options       | Type    | Default | Description                                        |
 | ------------- | ------- | ------- | -------------------------------------------------- |
@@ -624,7 +624,7 @@ Build rule documents (AGENTS.md / CLAUDE.md) from config (default)
 
 Read-only checks for rule docs, rules and component structure (CI gate)
 
-**Usage**: `uilo-rules check [options]`
+**Usage**: `uilo-agents-md check [options]`
 
 | Options        | Type    | Default | Description                                                  |
 | -------------- | ------- | ------- | ------------------------------------------------------------ |

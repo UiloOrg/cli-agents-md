@@ -36,7 +36,7 @@ const makeRunner = (root) => (args) =>
   });
 
 const makeProject = () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uilo-rules-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uilo-agents-md-'));
   write(
     root,
     'AGENTS.md',

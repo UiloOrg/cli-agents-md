@@ -196,7 +196,7 @@ test('组件独立目录缺实现时 CLI 失败', async () => {
   });
 });
 
-test('组件根目录执行 uilo-rules check 自动检查 subComponents', async () => {
+test('组件根目录执行 uilo-agents-md check 自动检查 subComponents', async () => {
   await withTemp(async (root) => {
     await write(
       join(root, 'package.json'),

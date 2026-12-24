@@ -89,8 +89,8 @@ const checkRuleScripts = (pkg, rel, fail) => {
     fail(`${rel} 缺少 devDependency @uilo/config（独立 clone 无法校验规则）`);
   }
   const scripts = Object.values(pkg.scripts || {});
-  if (!scripts.some((value) => /uilo-rules|node\s+src\/cli\.mjs/.test(String(value)))) {
-    fail(`${rel} 缺少 scripts.test:rules / rules:check（uilo-rules）`);
+  if (!scripts.some((value) => /uilo-agents-md|node\s+src\/cli\.mjs/.test(String(value)))) {
+    fail(`${rel} 缺少 scripts.test:rules / rules:check（uilo-agents-md）`);
   }
 };
 
@@ -127,7 +127,7 @@ const syncAgentsFile = ({ repo, rel, rules, config, inlineBlocks, ctx }) => {
     if (actual === expected) continue;
     const relFile = rel === '.' ? file : `${rel}/${file}`;
     if (options.mode === 'check') {
-      fail(`${relFile} ${actual ? '产物与规则源不一致' : '缺少产物（运行 uilo-rules build）'}`);
+      fail(`${relFile} ${actual ? '产物与规则源不一致' : '缺少产物（运行 uilo-agents-md build）'}`);
       continue;
     }
     const plans = buildRuleDocuments(repo, rules, config, {

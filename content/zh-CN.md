@@ -1,6 +1,6 @@
-`@uilo/cli-rules` 是通用规则文档构建器：按 `uilo.config.*` 的 `rules` 配置扫描文档源，把正文内联段、必读门禁与按需索引构建成 `AGENTS.md` / `CLAUDE.md`；同时提供显式只读的 `check`，用于规则与组件结构校验和 CI 门禁。
+`@uilo/cli-agents-md`（**AGENTS.md Builder**）是面向 AI 编码代理的 `AGENTS.md` 构建器：按 `uilo.config.*` 的 `rules` 配置扫描文档源，把正文内联段、必读门禁与按需索引构建成 `AGENTS.md` / `CLAUDE.md`；同时提供显式只读的 `check`，用于规则与组件结构校验和 CI 门禁。
 
-默认命令为 `build`：`uilo-rules` 无子命令等价于 `uilo-rules build`。`check` 只有显式调用时才执行校验，不会修改生成物。
+默认命令为 `build`：`uilo-agents-md` 无子命令等价于 `uilo-agents-md build`。`check` 只有显式调用时才执行校验，不会修改生成物。
 
 ## 规则越来越多之后
 
@@ -8,7 +8,7 @@
 
 把这些文档移到 `docs/` 能缩短入口，却会带来新的断层：Agent 不知道有哪些文档、什么任务下该读，以及基准目录在哪里。规则被下沉后，往往也就不再被读到。
 
-`uilo-rules` 在入口中保留三类信息：必须常驻的短约束、操作前必须读取的门禁，以及带 `description` 的按需索引。规则没有被删除，只是从“每次全部加载”变成“需要时能够找到并读取”。
+`uilo-agents-md` 在入口中保留三类信息：必须常驻的短约束、操作前必须读取的门禁，以及带 `description` 的按需索引。规则没有被删除，只是从“每次全部加载”变成“需要时能够找到并读取”。
 
 入口正文预算默认 16384 字节，可通过 `rules.limit` 调整。预算只计算生成说明、必读门禁与 inline 正文，不包含按需索引；按需索引仍会随入口文档进入上下文，需要控制条目数量与 `description` 长度。
 
@@ -43,9 +43,9 @@
 
 按需读取是“入口可发现 + Agent 主动读取”的渐进式披露，不是自动语义检索。它依赖清晰的 `description`、稳定的基准目录与 Agent 遵循入口说明；命中后仍会占用上下文，也不保证每条规则都会被读取，不能替代必须常驻的红线。
 
-与向量检索的区别：`uilo-rules` 不建立向量库，也不做分块相似度召回；它把“有哪些文档、每组从哪里读取、各自适合什么任务”写入可审阅的静态入口，由 Agent 在任务中按需打开完整文件。完整读取能保留规则之间的顺序、层级和相邻约束。
+与向量检索的区别：`uilo-agents-md` 不建立向量库，也不做分块相似度召回；它把“有哪些文档、每组从哪里读取、各自适合什么任务”写入可审阅的静态入口，由 Agent 在任务中按需打开完整文件。完整读取能保留规则之间的顺序、层级和相邻约束。
 
-对于仓库里数量可控、要求精确、需要随版本审阅的规则与流程，这种确定性索引更可预测，也不需要额外服务。向量检索更适合无法提前枚举、语义问题模糊的海量非结构化资料；它不保证命中关键红线，因此不应替代 `inline` 与 `always` 门禁。两者可以并存：规则入口由 `uilo-rules` 组织，大语料检索交给独立工具。
+对于仓库里数量可控、要求精确、需要随版本审阅的规则与流程，这种确定性索引更可预测，也不需要额外服务。向量检索更适合无法提前枚举、语义问题模糊的海量非结构化资料；它不保证命中关键红线，因此不应替代 `inline` 与 `always` 门禁。两者可以并存：规则入口由 `uilo-agents-md` 组织，大语料检索交给独立工具。
 
 ## 设计思路
 
@@ -58,16 +58,16 @@
 ## 快速开始
 
 ```bash
-pnpm add -D @uilo/cli-rules @uilo/config
+pnpm add -D @uilo/cli-agents-md @uilo/config
 
 # 按配置构建规则文档（默认命令，可省略 build）
-pnpm exec uilo-rules
+pnpm exec uilo-agents-md
 
 # monorepo 同时构建嵌套规则仓的规则文档
-pnpm exec uilo-rules build --workspace
+pnpm exec uilo-agents-md build --workspace
 
 # 显式只读校验（CI 门禁）
-pnpm exec uilo-rules check
+pnpm exec uilo-agents-md check
 ```
 
 ## 最小可运行项目
@@ -80,7 +80,7 @@ project/
 ├── uilo.config.ts
 ├── AGENTS.project.md            # 默认 inline 源：原样内联
 ├── AGENTS.local.md              # 可选默认 inline 源（本机）
-├── AGENTS.md                    # 由 uilo-rules build 生成（默认输出）
+├── AGENTS.md                    # 由 uilo-agents-md build 生成（默认输出）
 ├── CLAUDE.md                    # 可选：配置 outputs 后生成
 ├── docs/agents/
 │   └── core/规则体系.md
@@ -202,9 +202,9 @@ docs/agents.project.custom/<topic>.md           # 项目规则定制：target = 
 ```
 
 ```bash
-pnpm add -D @uilo/cli-rules @uilo/config
-pnpm exec uilo-rules build                # 生成 AGENTS.md
-pnpm exec uilo-rules check --only rules   # 只读校验规则与配置
+pnpm add -D @uilo/cli-agents-md @uilo/config
+pnpm exec uilo-agents-md build                # 生成 AGENTS.md
+pnpm exec uilo-agents-md check --only rules   # 只读校验规则与配置
 ```
 
 - 默认源顺序：项目说明 → 公共规则 → 项目定制 → 私有规则 → 项目规则 → 项目规则定制 → 本地说明 → 本地规则。
@@ -379,7 +379,7 @@ export default defineUiloConfig({
 构建产物中的必读门禁与按需索引片段：
 
 ```md
-> 生成物：由 `uilo-rules build` 按 `uilo.config.*` 的 `rules` 配置生成，勿手改；修改规则文档或配置后重新运行 `uilo-rules build` 重建。
+> 生成物：由 `uilo-agents-md build` 按 `uilo.config.*` 的 `rules` 配置生成，勿手改；修改规则文档或配置后重新运行 `uilo-agents-md build` 重建。
 
 # 必读门禁（强制，先于一切操作）
 
@@ -423,9 +423,9 @@ export default defineUiloConfig({
 ## 命令与常用选项
 
 ```bash
-uilo-rules                 # 默认：等价于 build
-uilo-rules build [options] # 按配置构建规则文档，支持 --dry-run / --workspace
-uilo-rules check [options] # 只读：运行当前目标适用的全部校验
+uilo-agents-md                 # 默认：等价于 build
+uilo-agents-md build [options] # 按配置构建规则文档，支持 --dry-run / --workspace
+uilo-agents-md check [options] # 只读：运行当前目标适用的全部校验
 ```
 
 ### 构建命令（`build`）
@@ -434,7 +434,7 @@ uilo-rules check [options] # 只读：运行当前目标适用的全部校验
 - 每组索引只写一次绝对基准目录，条目只写文档 ID；必读门禁输出绝对文件路径。
 - 原子写入、幂等；`--dry-run` 只输出计划、不写盘，有待写入文件时退出码为 `1`。
 - `--workspace` 同时构建工作区内嵌套规则仓的规则文档；嵌套仓使用各自 `uilo.config.*` 的 `outputs`、`always` 与 `sources`，并把各自仓根解析为绝对路径。
-- 构建先预检配置与 `sources` 扫描、frontmatter、重名/重复 ID、`always` 解析与正文预算；预检或超限失败不写盘。构建不执行组件或 i18n 校验；需要校验请显式运行 `uilo-rules check`。
+- 构建先预检配置与 `sources` 扫描、frontmatter、重名/重复 ID、`always` 解析与正文预算；预检或超限失败不写盘。构建不执行组件或 i18n 校验；需要校验请显式运行 `uilo-agents-md check`。
 
 ### 检查命令（`check`）与 facet
 
@@ -491,7 +491,7 @@ uilo-rules check [options] # 只读：运行当前目标适用的全部校验
 
 ## 编程 API
 
-包根（`@uilo/cli-rules`）导出带类型声明的高层 API；CLI 子命令实现不公开：
+包根（`@uilo/cli-agents-md`）导出带类型声明的高层 API；CLI 子命令实现不公开：
 
 ```ts
 import {
@@ -509,7 +509,7 @@ import {
   ruleOutputFiles,
   validateRules,
   writeAgentsIndex,
-} from '@uilo/cli-rules';
+} from '@uilo/cli-agents-md';
 
 const config = readRulesConfig(process.cwd());
 const { entries } = collectRuleSources(process.cwd(), config);
@@ -539,25 +539,25 @@ buildRuleDocuments(process.cwd(), entries, config);
 
 ```bash
 # CI 只读校验：单进程聚合全部适用检查
-pnpm exec uilo-rules check
+pnpm exec uilo-agents-md check
 
 # 只校验指定 facet，并输出机器可读 JSON
-pnpm exec uilo-rules check --only rules,agents --json
+pnpm exec uilo-agents-md check --only rules,agents --json
 
 # monorepo 同时校验嵌套规则仓
-pnpm exec uilo-rules check --only agents --workspace --json
+pnpm exec uilo-agents-md check --only agents --workspace --json
 
 # 本地构建规则文档（默认命令；不要在 CI 中替代只读 check）
-pnpm exec uilo-rules build
-pnpm exec uilo-rules build --workspace
+pnpm exec uilo-agents-md build
+pnpm exec uilo-agents-md build --workspace
 ```
 
-- 子仓独立安装后可通过 `uilo-rules build` 生成规则文档，并用 `uilo-rules check` 校验 `uilo.config.*` 的 `rules` 段、规则文档与组件结构；根仓 `pnpm test:rules` 会覆盖本包测试与规则链路。
+- 子仓独立安装后可通过 `uilo-agents-md build` 生成规则文档，并用 `uilo-agents-md check` 校验 `uilo.config.*` 的 `rules` 段、规则文档与组件结构；根仓 `pnpm test:rules` 会覆盖本包测试与规则链路。
 - 修改构建或校验行为需同步补充本包测试与根仓规则测试。
 
 ## FAQ 与故障排查
 
-**`check` 报规则文档缺失或不一致**：执行 `uilo-rules build` 重新生成；`check` 只读，不会替你写盘。
+**`check` 报规则文档缺失或不一致**：执行 `uilo-agents-md build` 重新生成；`check` 只读，不会替你写盘。
 
 **`sources` 报未匹配文件**：显式源会校验非空；确认 `glob` / `exclude` 是仓库根相对路径、文件带 `.md` 且不在 `node_modules`、`.git`、`dist` 等跳过目录；只允许缺失的默认源使用 `optional` 语义。
 
@@ -567,7 +567,7 @@ pnpm exec uilo-rules build --workspace
 
 **Claude Code 没读 `AGENTS.md`**：Claude Code 在同目录存在 `CLAUDE.md` 时优先读 `CLAUDE.md`；把 `outputs` 配成 `['AGENTS.md', 'CLAUDE.md']`，并确认生成物未被忽略到读取范围之外。
 
-**monorepo 子仓没有更新**：子仓需要各自的 `uilo.config.*`；在根仓运行 `uilo-rules build --workspace`，校验用 `uilo-rules check --workspace`。
+**monorepo 子仓没有更新**：子仓需要各自的 `uilo.config.*`；在根仓运行 `uilo-agents-md build --workspace`，校验用 `uilo-agents-md check --workspace`。
 
 ## 约定
 

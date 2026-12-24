@@ -15,7 +15,7 @@ export default defineUiloConfig({
   },
   docs: {
     package: {
-      title: { 'zh-CN': '规则文档构建器', 'en-US': 'Rules Builder' },
+      title: { 'zh-CN': 'AGENTS.md Builder', 'en-US': 'AGENTS.md Builder' },
       summary: {
         'zh-CN':
           '按配置的通用文档源构建 AGENTS.md / CLAUDE.md 规则文档（inline 正文、必读门禁、按组按需索引与绝对基准目录），并提供规则与组件结构校验。',
@@ -29,11 +29,11 @@ export default defineUiloConfig({
           'Use to build rule documents, index existing Skill or document directories, sync sub-repository indexes, or check conventions before commits or in CI.',
       },
       kind: 'cli',
-      name: '@uilo/cli-rules',
-      slug: 'cli-rules',
+      name: '@uilo/cli-agents-md',
+      slug: 'cli-agents-md',
       readmeApi: 'collapsible',
       siteId: 'cli',
-      sitePath: 'cli/cli-rules',
+      sitePath: 'cli/cli-agents-md',
       category: { 'zh-CN': '命令行', 'en-US': 'CLI' },
     },
   },

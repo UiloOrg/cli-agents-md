@@ -23,16 +23,16 @@
       "buildPending": "Rule document build: {fixes} file(s) pending (dry-run)",
       "buildWrite": "write rule document {file}",
       "buildUpdate": "update rule document {file}",
-      "ruleIndexHint": "Hint: {file} is not generated; run uilo-rules build",
-      "ruleIndexOutdated": "{file}: output differs from rule sources (run uilo-rules build)",
+      "ruleIndexHint": "Hint: {file} is not generated; run uilo-agents-md build",
+      "ruleIndexOutdated": "{file}: output differs from rule sources (run uilo-agents-md build)",
       "result": "Result",
       "help": {
-        "description": "Uilo rule document builder and check CLI",
+        "description": "Uilo AGENTS.md Builder and check CLI",
         "root": "Target repository or component directory",
         "noColor": "Disable ANSI colors",
         "lang": "Output language",
         "json": "Structured output",
-        "examples": "Examples:\n  $ uilo-rules\n  $ uilo-rules build --workspace\n  $ uilo-rules build --dry-run\n  $ uilo-rules check --only rules,agents --json",
+        "examples": "Examples:\n  $ uilo-agents-md\n  $ uilo-agents-md build --workspace\n  $ uilo-agents-md build --dry-run\n  $ uilo-agents-md check --only rules,agents --json",
         "command": {
           "build": "Build rule documents (AGENTS.md / CLAUDE.md) from config (default)",
           "check": "Read-only checks for rule docs, rules and component structure (CI gate)"

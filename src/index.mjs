@@ -987,7 +987,7 @@ export function validateRules(root) {
 }
 
 const AGENTS_NOTE =
-  '> 生成物：由 `uilo-rules build` 按 `uilo.config.*` 的 `rules` 配置生成，勿手改；修改规则文档或配置后重新运行 `uilo-rules build` 重建。';
+  '> 生成物：由 `uilo-agents-md build` 按 `uilo.config.*` 的 `rules` 配置生成，勿手改；修改规则文档或配置后重新运行 `uilo-agents-md build` 重建。';
 
 const buildGateSection = (alwaysEntries) => {
   if (alwaysEntries.length === 0) return '';

@@ -232,7 +232,7 @@ test('组件目录可直接运行 check --only i18n --root', async () => {
   });
 });
 
-test('组件根目录执行 uilo-rules check 自动检查国际化', async () => {
+test('组件根目录执行 uilo-agents-md check 自动检查国际化', async () => {
   await withTemp(async (root) => {
     const en = { ...META_EN };
     delete en['examples.BasicDemo'];

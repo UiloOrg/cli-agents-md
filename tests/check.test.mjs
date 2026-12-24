@@ -10,7 +10,7 @@ const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'cli.mjs'
 
 const run = (cwd, args = []) =>
   spawnSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8' });
-const tempRoot = () => mkdtemp(join(tmpdir(), 'uilo-rules-'));
+const tempRoot = () => mkdtemp(join(tmpdir(), 'uilo-agents-md-'));
 
 const writeRule = async (root) => {
   const rule = (name, description) =>

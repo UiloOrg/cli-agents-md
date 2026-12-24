@@ -17,8 +17,9 @@ export const CHECK_FACETS = ['rules', 'agents', 'components', 'i18n', 'sub-compo
 
 const UI_CATEGORIES = ['basic', 'form', 'feedback', 'layout', 'navigation', 'overlay', 'data'];
 const FALLBACK_MESSAGES = {
-  'cli.rules.ruleIndexHint': 'Hint: {file} is not generated; run uilo-rules build',
-  'cli.rules.ruleIndexOutdated': '{file}: output differs from rule sources (run uilo-rules build)',
+  'cli.rules.ruleIndexHint': 'Hint: {file} is not generated; run uilo-agents-md build',
+  'cli.rules.ruleIndexOutdated':
+    '{file}: output differs from rule sources (run uilo-agents-md build)',
 };
 
 const fallbackTranslate = (key, params = {}) =>

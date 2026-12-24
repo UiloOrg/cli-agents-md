@@ -67,7 +67,7 @@ const program = new Command();
 program.exitOverride();
 
 program
-  .name('uilo-rules')
+  .name('uilo-agents-md')
   .description(t('cli.rules.help.description'))
   .usage('[command] [options]')
   .version(pkg.version)
@@ -100,7 +100,7 @@ program
 
 const main = async () => {
   try {
-    await program.parseAsync(['node', 'uilo-rules', ...rawArgs]);
+    await program.parseAsync(['node', 'uilo-agents-md', ...rawArgs]);
   } catch (error) {
     if (error.code === 'commander.helpDisplayed' || error.code === 'commander.version') return;
     if (error instanceof UsageError) {

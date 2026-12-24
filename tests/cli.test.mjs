@@ -24,7 +24,7 @@ const writeRule = async (root) => {
 };
 
 const makeProject = async (t, { build = true } = {}) => {
-  const root = await mkdtemp(join(tmpdir(), 'uilo-rules-cli-'));
+  const root = await mkdtemp(join(tmpdir(), 'uilo-agents-md-cli-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'docs', 'agents', 'core'), { recursive: true });
   await writeFile(join(root, 'docs', 'agents', 'AGENTS.md'), '# 规则\n');
@@ -44,7 +44,7 @@ test('帮助默认列出 build 与 check，并显示全局选项与示例', () =
   assert.match(help.stdout, /build \[options\]/);
   assert.match(help.stdout, /check \[options\]/);
   assert.doesNotMatch(help.stdout, /fix \[options\]|validate|check-i18n|check-sub-components/);
-  assert.match(help.stdout, /\$ uilo-rules build --workspace/);
+  assert.match(help.stdout, /\$ uilo-agents-md build --workspace/);
 
   const buildHelp = run(process.cwd(), ['build', '--help']);
   assert.equal(buildHelp.status, 0);
@@ -125,7 +125,7 @@ test('check 只读、build --dry-run 不写盘、build 幂等', async (t) => {
   assert.equal(builtDocument.ok, true);
   assert.equal(builtDocument.summary.fixes, 1);
   assert.equal(builtDocument.fixes[0].code, 'agents/updated');
-  assert.match(await readFile(agentsFile, 'utf8'), /uilo-rules build/);
+  assert.match(await readFile(agentsFile, 'utf8'), /uilo-agents-md build/);
 
   const again = run(root, ['build', '--json']);
   assert.equal(again.status, 0, again.stderr);

@@ -23,16 +23,16 @@
       "buildPending": "规则文档构建：有 {fixes} 个文件待写入（dry-run）",
       "buildWrite": "写入规则文档 {file}",
       "buildUpdate": "更新规则文档 {file}",
-      "ruleIndexHint": "提示：{file} 未生成，运行 uilo-rules build",
-      "ruleIndexOutdated": "{file}：产物与规则源不一致（运行 uilo-rules build）",
+      "ruleIndexHint": "提示：{file} 未生成，运行 uilo-agents-md build",
+      "ruleIndexOutdated": "{file}：产物与规则源不一致（运行 uilo-agents-md build）",
       "result": "结果",
       "help": {
-        "description": "Uilo 规则文档构建器与校验 CLI",
+        "description": "Uilo AGENTS.md Builder 与校验 CLI",
         "root": "目标仓库或组件目录",
         "noColor": "禁用 ANSI 颜色",
         "lang": "输出语言",
         "json": "结构化输出",
-        "examples": "示例：\n  $ uilo-rules\n  $ uilo-rules build --workspace\n  $ uilo-rules build --dry-run\n  $ uilo-rules check --only rules,agents --json",
+        "examples": "示例：\n  $ uilo-agents-md\n  $ uilo-agents-md build --workspace\n  $ uilo-agents-md build --dry-run\n  $ uilo-agents-md check --only rules,agents --json",
         "command": {
           "build": "按配置构建规则文档（AGENTS.md / CLAUDE.md，默认）",
           "check": "只读校验规则文档、规则与组件结构（CI 门禁）"

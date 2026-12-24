@@ -10,7 +10,7 @@ import { runAgents } from '../src/agents.mjs';
 import { collectRuleSources, composeAgents, readRulesConfig } from '../src/index.mjs';
 
 const makeRoot = (t) => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'uilo-rules-custom-')));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'uilo-agents-md-custom-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 };
