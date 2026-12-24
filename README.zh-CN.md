@@ -7,7 +7,7 @@
 **何时使用**：生成规则文档、接入已有 Skill 或其他文档目录、同步子仓索引，或在提交前 / CI 中检查规范时使用。
 
 - 分类：命令行
-- 起始版本：0.4.0
+- 起始版本：0.4.2
 - 仓库：[UiloOrg/cli-rules](https://github.com/UiloOrg/cli-rules)
 - 文档：[uiloorg.github.io/cli/zh-CN/cli/cli-rules](https://uiloorg.github.io/cli/zh-CN/cli/cli-rules)
 
@@ -37,8 +37,8 @@ pnpm add @uilo/cli-rules
 
 ## 核心优势
 
-- **一个字段统一所有文档源**：`rules.sources` 不区分规则、Skill 或其他 Markdown；`name` 分组、`desc?` 指导代理使用、`glob` / `exclude?` 控制范围、`inline?` 控制内联或进入索引。
-- **零配置即可使用**：省略 `sources` 使用内置默认源（项目说明、公共规则、项目规则、本地说明、本地规则）；默认源缺失不报错，本机内容仅在本地存在时自动包含。
+- **一个字段统一所有文档源**：`rules.sources` 不区分规则、Skill 或其他 Markdown；`name` 分组、`desc?` 指导代理使用、`glob` / `exclude?` 控制范围、`inline?` 控制内联或进入索引、`custom?` 标记项目定制层。
+- **零配置即可使用**：省略 `sources` 使用内置默认源（项目说明、公共规则、项目定制、私有规则、项目规则、项目规则定制、本地说明、本地规则）；默认源缺失不报错，本机内容仅在本地存在时自动包含。
 - **按需读取，节省上下文**：文档 ID 取 `glob` 通配符路径段；每组只声明一次绝对基准目录，条目只写 `id — description`；按需索引不计入 `rules.limit` 正文预算（默认 16KB）。
 - **配置可移植，产物含绝对路径**：配置与规则源推荐仓库相对路径；gitignored 的 `AGENTS.md` / `CLAUDE.md` 输出绝对路径，不把机器路径写回源或配置。
 - **三级读取职责**：`always` 生成顶部必读门禁；`inline`（`true` 或选择器数组）直接输出正文；其余进入按需索引。
@@ -101,7 +101,11 @@ project/
 ├── CLAUDE.md                    # 可选：配置 outputs 后生成
 ├── docs/agents/
 │   └── core/规则体系.md
+├── docs/agents.custom/          # 可选：项目定制（与公共规则同 ID 的差异）
+│   ├── core/规则体系.md
+│   └── private/                 # 可选：无公开基线的完整私有规则
 ├── docs/agents.project/         # 可选：项目独立规则
+├── docs/agents.project.custom/  # 可选：项目规则定制（target = 项目规则）
 └── docs/agents.local/           # 可选：本机规则
 ```
 
@@ -129,7 +133,7 @@ description: 在任何操作前读取的规则体系说明。
 正文内容。
 ```
 
-`AGENTS.project.md` 写项目差异；`AGENTS.local.md`、`docs/agents.local/` 为本机内容，不提交。生成的规则文档勿手改。
+`AGENTS.project.md` 写项目差异；跨项目共享的 Uilo 项目差异放 `docs/agents.custom/`（与公开规则同 ID）；无法公开的完整规则放 `docs/agents.custom/private/`。`AGENTS.local.md`、`docs/agents.local/` 为本机内容，不提交。生成的规则文档勿手改。
 
 ## 规则配置
 
@@ -139,7 +143,7 @@ description: 在任何操作前读取的规则体系说明。
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `always`  | 必读选择器数组：文档 ID、仓库根相对路径或仓库内绝对路径；生成“必读门禁”并输出绝对文件路径，不进入索引；重复 ID 全部命中；未命中跳过 |
 | `outputs` | 构建输出的规则文档，仅支持 `AGENTS.md` / `CLAUDE.md`；省略默认 `['AGENTS.md']`，非法、空数组或重复会校验失败                        |
-| `sources` | 文档源数组，每项 `{ name, desc?, glob, exclude?, inline? }`；省略时使用内置默认源                                                   |
+| `sources` | 文档源数组，每项 `{ name, desc?, glob, exclude?, inline?, custom?, optional? }`；省略时使用内置默认源                               |
 | `limit`   | 规则入口正文预算（UTF-8 字节，正整数）；省略默认 `16384`；只统计生成说明、必读门禁与 inline 正文                                    |
 | `error`   | 读取结果中的加载/配置错误；成功为 `null`                                                                                            |
 
@@ -192,11 +196,135 @@ rules: defineRulesConfig({
 - `glob` / `exclude` 支持仓库根相对模式或仓库内绝对模式；禁止 `~`、`..` 与越出仓库根；绝对路径越界报错。
 - 产生索引的源（`inline !== true`）必须包含通配符，且同组多个 glob 必须共享同一绝对基准目录（第一个通配符之前的静态前缀）；否则报错。
 - `inline` 支持三种形态：`false` / 省略（全部进入按需索引）、`true`（命中文件全部内联）、`string[]`（按选择器只内联组内部分文档）。选择器支持文档 ID（本组基准目录后的 ID）、仓库内相对/绝对 `.md` 路径、仓库根相对/绝对 glob；空数组与未命中任何文档的选择器报错。
-- `custom` 为布尔值或 `{ target?: string }`（默认 target 为 `公共规则`）：标记项目定制层，文件与目标规则同 ID，`description` 严格为 `项目差异：` + 目标规则 `description`；与 `inline` 互斥，target 必须是存在、非 custom、非 inline 且有条目的源。定制源有命中条目时，按需索引生成「custom 源 ↔ target 源」强制绑定行；`always` 按 ID 命中所有条目，基础与定制文档同时进入必读门禁。
 - 内联文档直接输出正文且不进入索引；有 frontmatter 时校验并剥离为引用块说明，无 frontmatter（如 `AGENTS.project.md`）原样输出；多个文件按条目 ID／路径排序拼接。
 - 文档 ID = `glob` 中通配符匹配到的路径段按顺序用 `/` 拼接并去掉 `.md`；无论多少通配符均不限制层级；固定字面段不入 ID。
 - 同一文档只能有一个归属：同一 source 内 inline 命中后自动退出索引；跨 source 被多个 inline 命中、被多个索引源命中，或与 `always` 冲突时报错。
-- 显式配置的源未匹配任何 `.md` 报错；省略 `sources` 时的默认源允许缺失为空。
+- 显式配置的源未匹配任何 `.md` 时默认报错；设 `optional: true` 允许缺失（内置默认源均为可选）。
+- `custom` 标记项目定制层：`true` 默认对应 `公共规则`，`{ target: 'source名' }` 指向其他 source；与 `inline` 互斥，target 必须是存在、非 custom、非 inline 且命中至少一个文档的 source。详细用法见下节。
+
+### 项目定制与接入（`rules.custom`）
+
+公开通用规则与项目私有差异共用同一套文档 ID。定制文件与基础规则相对路径、文档 ID 相同，`description` 前缀为 `项目差异：`；工具自动为成对规则生成强制绑定文本，`always` 会把基础与定制文档同时送入必读门禁。
+
+#### 方式一：零配置目录接入（推荐）
+
+默认源已包含完整目录约定，不需要手写 `sources`：
+
+```text
+docs/agents/<theme>/<topic>.md                  # 公共规则（公开基线）
+docs/agents.custom/<theme>/<topic>.md           # 项目定制：与公共规则同 ID 的差异
+docs/agents.custom/private/<theme>/<topic>.md   # 私有规则：无公开基线的完整规则
+docs/agents.project/<topic>.md                  # 项目独立规则
+docs/agents.project.custom/<topic>.md           # 项目规则定制：target = 项目规则
+```
+
+```bash
+pnpm add -D @uilo/cli-rules @uilo/config
+pnpm exec uilo-rules build                # 生成 AGENTS.md
+pnpm exec uilo-rules check --only rules   # 只读校验规则与配置
+```
+
+- 默认源顺序：项目说明 → 公共规则 → 项目定制 → 私有规则 → 项目规则 → 项目规则定制 → 本地说明 → 本地规则。
+- 默认源全部 `optional: true`，未接入的目录自动跳过，不影响已有项目；自定义源要允许缺失需自行设置 `optional: true`。
+- `README.md` / `AGENTS.md` 必须排除（默认源已排除；自定义源需显式写 `exclude`），否则缺少 frontmatter 会报错。
+- 公开规则与定制规则分别来自不同 source，按组进入按需索引；源文件和挂载方式可以使用 git submodule 或普通目录。
+
+#### 定制文件写法
+
+公共规则 `docs/agents/core/security.md`：
+
+```md
+---
+name: core-security
+description: 在修改安全基线、鉴权或密钥存储时使用。
+---
+
+# 安全基线
+
+……
+```
+
+项目定制 `docs/agents.custom/core/security.md`：
+
+```md
+---
+name: core-security-custom
+description: 项目差异：在修改安全基线、鉴权或密钥存储时使用。
+---
+
+# 安全基线（项目差异）
+
+……
+```
+
+约束与行为：
+
+- 相对路径与基础规则一致，文档 ID 相同（上例同为 `core/security`）；frontmatter `name` 必须全局唯一，建议 `<基础 name>-custom`。
+- 定制 `description` 严格为 `项目差异：` + target 规则 `description` 原文（全角冒号，不改写、不省略）。
+- 每个 `(target, 文档 ID)` 只允许一份定制；target 必须是非 custom、非 inline 且实际有命中文档的 source。
+- 定制文件不允许 `inline`，全部进入按需索引；target 规则文件不得引用定制文件路径。
+- `always` 按 ID 命中所有组：`always: ['core/security']` 时公开规则与定制规则同时写入门禁；未命中 ID 跳过。
+- 定制源存在命中条目时，在 `## 按需索引` 下自动生成按 source 名输出的强制绑定文本（无需手工写入，例如）：
+
+```text
+规则绑定（强制）：
+- 「项目定制」↔「公共规则」：同名 ID 必须成对读取；命中其中任一条时必须同时读取该 ID 在两组下的全部条目（无论位于必读门禁还是按需索引），缺少任一视为未执行该规则。
+```
+
+- 私有规则是普通 source（不设 `custom`），不要求与公开规则同 ID 或 `项目差异：` 前缀，默认放 `docs/agents.custom/private/**/*.md` 并进入普通索引分组。
+- target 配置或文件不合法时 `build` 预检中止且 `check --only rules` 失败：target 不存在/无命中、target 是 custom 或 inline、`custom` 与 `inline` 同设、定制 ID 不在 target 中、`description` 不匹配模板、同一 target+ID 多份定制、target 文件引用定制路径。
+
+#### 方式二：显式配置（自定义 source 名或 target）
+
+不省略 `sources` 时完整替换默认源，需要列出项目实际使用的全部 source：
+
+```ts
+// uilo.config.ts
+import { defineUiloConfig } from '@uilo/config/docs';
+import { defineRulesConfig } from '@uilo/config/rules';
+
+export default defineUiloConfig({
+  rules: defineRulesConfig({
+    always: ['core/security'],
+    sources: [
+      {
+        name: '公共规则',
+        glob: 'docs/agents/**/*.md',
+        exclude: ['**/README.md', '**/AGENTS.md'],
+      },
+      {
+        name: '项目定制',
+        custom: true, // 等价于 custom: { target: '公共规则' }
+        glob: 'docs/agents.custom/**/*.md',
+        exclude: ['**/README.md', '**/AGENTS.md', 'docs/agents.custom/private/**'],
+        optional: true,
+      },
+      {
+        name: '私有规则',
+        glob: 'docs/agents.custom/private/**/*.md',
+        exclude: ['**/README.md', '**/AGENTS.md'],
+        optional: true,
+      },
+      {
+        name: '项目规则',
+        glob: 'docs/agents.project/**/*.md',
+        exclude: ['**/README.md', '**/AGENTS.md'],
+        optional: true,
+      },
+      {
+        name: '项目规则定制',
+        custom: { target: '项目规则' }, // 或 custom: true 默认指向 公共规则
+        glob: 'docs/agents.project.custom/**/*.md',
+        exclude: ['**/README.md', '**/AGENTS.md'],
+        optional: true,
+      },
+    ],
+  }),
+});
+```
+
+- 重命名了 `公共规则` 分组时，`custom: true` 的默认 target 会找不到；请写 `custom: { target: '你的公共规则 source 名' }`。
+- 自定义源 `glob` / `exclude` 遵守仓库根相对或仓库内绝对路径规则；索引源 glob 必须含通配符且共享基准目录。
 
 ### 默认源
 
