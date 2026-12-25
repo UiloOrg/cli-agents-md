@@ -78,6 +78,7 @@ const checkStandaloneMounts = (repo, rel, fail) => {
       continue;
     }
     if (!stat.isDirectory()) continue;
+    if (fs.lstatSync(abs).isSymbolicLink()) continue;
     const posix = `docs/agents.custom/${entry.name}`;
     if (!declared.has(posix)) fail(`${rel}/${posix} 未在 .gitmodules 注册为定制规则 submodule`);
   }

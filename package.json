@@ -1,7 +1,7 @@
 {
   "name": "@uilo/cli-agents-md",
   "version": "1.0.0",
-  "description": "Uilo AGENTS.md Builder 与校验 CLI",
+  "description": "Uilo AGENTS.md Builder and validation CLI",
   "type": "module",
   "bin": {
     "uilo-agents-md": "./src/cli.mjs"
