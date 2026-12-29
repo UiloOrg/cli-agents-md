@@ -1,3 +1,6 @@
+/** 文档源类型。 @en Document source kind. */
+export type RuleSourceKind = 'rule' | 'reference' | 'runbook' | 'record';
+
 /** frontmatter 解析出的元数据。 @en Metadata parsed from frontmatter. */
 export interface FrontmatterMeta {
   /** Agent Skills 规范 name。 @en Agent Skills name. */
@@ -10,6 +13,18 @@ export interface FrontmatterMeta {
   compatibility?: string;
   /** 扩展元数据。 @en Extended metadata. */
   metadata?: Record<string, unknown>;
+  /** 非规则文档关联的规则 ID 列表。 @en Related rule IDs for non-rule documents. */
+  relatedRules?: string | string[];
+  /** 非规则参考文档可回答的问题。 @en Questions a non-rule reference answers. */
+  questions?: string | string[];
+  /** 非规则参考文档关键词。 @en Keywords for non-rule references. */
+  keywords?: string | string[];
+  /** 非规则文档更新时间。 @en Non-rule document update date. */
+  updated?: string;
+  /** 记录文档状态来源。 @en Source of a record document. */
+  source?: string;
+  /** 记录文档核验命令。 @en Verification command for a record document. */
+  verify?: string;
   /** 其他字段。 @en Other fields. */
   [key: string]: unknown;
 }
@@ -40,6 +55,20 @@ export interface RuleEntry {
   absPath: string;
   /** 所属 source 的 name。 @en Name of the owning source. */
   source: string;
+  /** 非规则文档类型；规则文档省略。 @en Non-rule document kind; omitted for rules. */
+  kind?: Exclude<RuleSourceKind, 'rule'>;
+  /** 非规则文档关联的规则 ID。 @en Related rule IDs for non-rule documents. */
+  relatedRules?: string[];
+  /** 非规则参考文档可回答的问题。 @en Questions for non-rule references. */
+  questions?: string[];
+  /** 非规则参考文档关键词。 @en Keywords for non-rule references. */
+  keywords?: string[];
+  /** 非规则文档更新时间。 @en Update date for non-rule documents. */
+  updated?: string;
+  /** 记录文档来源。 @en Source for record documents. */
+  docSource?: string;
+  /** 记录文档核验命令。 @en Verification command for record documents. */
+  verify?: string;
 }
 
 /** 文档源配置。 @en Document source configuration. */
@@ -56,6 +85,10 @@ export interface RuleSource {
   inline?: boolean | string[];
   /** 是否允许缺失（默认源内置使用 true；显式源默认 false 且未匹配报错）。 @en Whether the source may match nothing (built-in defaults use true; explicit sources default false and fail when unmatched). */
   optional?: boolean;
+  /** 源类型；省略为 `rule`。非规则源不进入规则索引，需提供 `desc` 与 `index`。 @en Source kind; defaults to `rule`. Non-rule sources require `desc` and `index`. */
+  kind?: RuleSourceKind;
+  /** 非规则源生成的独立索引路径（仓库内 `.md` 相对路径；生成索引自动排除出扫描）。 @en Generated index path for non-rule sources (repo-relative `.md`); generated indexes are excluded from scanning. */
+  index?: string;
 }
 
 /** 规范化后的文档源配置。 @en Normalized document source configuration. */
@@ -72,6 +105,10 @@ export interface NormalizedRuleSource {
   inline: boolean | string[];
   /** 是否为默认可选源。 @en Whether this is an optional built-in source. */
   optional?: boolean;
+  /** 非规则源类型；规则源省略。 @en Non-rule source kind; omitted for rules. */
+  kind?: Exclude<RuleSourceKind, 'rule'>;
+  /** 非规则源生成索引路径。 @en Generated index path for non-rule sources. */
+  index?: string;
 }
 
 /** `uilo.config.*` 的 `rules` 段读取结果。 @en Result of reading the `rules` section of `uilo.config.*`. */
@@ -84,6 +121,12 @@ export interface RulesConfigResult {
   sources: NormalizedRuleSource[];
   /** 规则文档正文预算（UTF-8 字节），默认 16384；按需索引不计入但仍随入口占上下文。 @en Rule document body budget in UTF-8 bytes; defaults to 16384; the on-demand index is excluded but still consumes context with the entry. */
   limit: number;
+  /** 生成规则文档总大小预算（UTF-8 字节，含索引与非规则入口），默认 32768。 @en Total generated rule document budget (bytes, includes indices and entries), defaults to 32768. */
+  totalLimit: number;
+  /** 规则按需索引条目上限，默认 120。 @en Max rule index entries, defaults to 120. */
+  indexLimit: number;
+  /** 是否校验规则文档不含状态/记录性标记，默认 false。 @en Whether to reject record/status markers in rule documents, defaults to false. */
+  purity: boolean;
   /** 配置加载或校验错误；成功为 null。 @en Config load or validation error; null on success. */
   error: string | null;
 }
@@ -118,6 +161,10 @@ export interface RuleSourceGroup {
   baseDir: string;
   /** 按 ID / 路径排序的文档条目。 @en Entries sorted by ID / path. */
   entries: RuleEntry[];
+  /** 非规则源类型；规则分组省略。 @en Non-rule group kind; omitted for rule groups. */
+  kind?: Exclude<RuleSourceKind, 'rule'>;
+  /** 非规则源生成索引路径。 @en Generated index path for non-rule groups. */
+  index?: string;
 }
 
 /** 收集文档源选项。 @en Options for collecting document sources. */
@@ -149,10 +196,14 @@ export interface CollectRuleSourcesResult {
   config: RulesConfigResult;
   /** 索引分组（配置顺序）。 @en Index groups in configured order. */
   groups: RuleSourceGroup[];
+  /** 非规则分组（配置顺序）。 @en Non-rule groups in configured order. */
+  auxiliaryGroups: RuleSourceGroup[];
   /** 内联正文块（配置顺序）。 @en Inline blocks in configured order. */
   inlineBlocks: InlineSourceBlock[];
   /** 全部索引文档（分组顺序）。 @en All indexed entries in group order. */
   entries: RuleEntry[];
+  /** 非规则文档条目（分组顺序）。 @en Non-rule entries in group order. */
+  auxiliaryEntries: RuleEntry[];
   /** `always` 解析出的文档（配置顺序，去重）。 @en Resolved always entries in config order, deduplicated. */
   alwaysEntries: RuleEntry[];
   /** 缺少 frontmatter 的文件。 @en Files missing frontmatter. */
@@ -182,7 +233,7 @@ export interface BuildRuleDocumentsOptions {
 /** 单个规则文档构建结果。 @en Single rule document build result. */
 export interface RuleDocumentChange {
   /** 诊断代码。 @en Diagnostic code. */
-  code: 'agents/generated' | 'agents/updated';
+  code: 'agents/generated' | 'agents/updated' | 'agents/auxiliary-generated' | 'agents/auxiliary-updated';
   /** 相对仓库根目录的路径。 @en Path relative to the repository root. */
   path: string;
   /** 写入动作。 @en Write action. */
@@ -208,6 +259,30 @@ export declare const RULE_THEME_NAMES: readonly string[];
 
 /** 规则文档正文默认预算（16384 字节）。 @en Default rule document body budget (16384 bytes). */
 export declare const DEFAULT_RULE_LIMIT: number;
+
+/** 默认规则文档总大小预算（32768 字节）。 @en Default total rule document budget (32768 bytes). */
+export declare const DEFAULT_TOTAL_LIMIT: number;
+
+/** 默认规则索引条目上限（120）。 @en Default rule index entry limit (120). */
+export declare const DEFAULT_INDEX_LIMIT: number;
+
+/** 支持的文档源类型。 @en Supported document source kinds. */
+export declare const RULE_SOURCE_KINDS: readonly RuleSourceKind[];
+
+/** 默认规则纯度检查模式。 @en Default rule purity patterns. */
+export declare const DEFAULT_PURITY_PATTERNS: readonly [string, RegExp][];
+
+/** 生成的独立索引文件。 @en Generated non-rule index file. */
+export interface AuxiliaryIndexFile {
+  /** 对应的非规则分组。 @en Owning non-rule group. */
+  group: RuleSourceGroup;
+  /** 仓库内相对路径。 @en Repository-relative path. */
+  path: string;
+  /** 绝对路径。 @en Absolute path. */
+  absPath: string;
+  /** 生成内容。 @en Generated content. */
+  content: string;
+}
 
 /** 支持的规则文档文件名。 @en Supported rule document file names. */
 export declare const RULE_DOCUMENT_FILES: readonly RuleDocumentTarget[];
@@ -265,6 +340,37 @@ export declare function composeAgents(
   config: RulesConfigResult | Record<string, unknown>,
   options?: ComposeAgentsOptions,
 ): string;
+
+/**
+ * 生成单个非规则索引文件内容。
+ * @en Compose one non-rule index document.
+ */
+export declare function composeAuxiliaryIndex(group: RuleSourceGroup): string;
+
+/**
+ * 生成所有非规则索引文件（按配置顺序）。
+ * @en Compose all non-rule index files in config order.
+ */
+export declare function composeAuxiliaryIndexes(
+  root: string,
+  groups: RuleSourceGroup[],
+): AuxiliaryIndexFile[];
+
+/**
+ * 规则按需索引条目数（不含 always 与 inline）。
+ * @en Count rule index entries (excluding always and inline).
+ */
+export declare function ruleIndexEntryCount(scan: { groups: RuleSourceGroup[]; alwaysEntries?: RuleEntry[] }): number;
+
+/**
+ * 校验规则正文、总大小、索引条目数与非规则 purity 标记。
+ * @en Validate rule body/total size, index count and optional purity markers.
+ */
+export declare function ruleContentLimitErrors(
+  root: string,
+  scan: CollectRuleSourcesResult,
+  config: RulesConfigResult | Record<string, unknown>,
+): string[];
 
 /**
  * 计算规则文档不含按需索引时的字节数。

@@ -6,6 +6,7 @@ import { checkI18n } from './i18n.mjs';
 import {
   collectRuleSources,
   composeAgents,
+  composeAuxiliaryIndexes,
   readRulesConfig,
   ruleOutputFiles,
   validateRules,
@@ -140,6 +141,22 @@ const checkRootAgents = ({ root, translate }) => {
         translate(key, { file: rel }),
         {
           path: rel,
+          fixable: true,
+        },
+      ),
+    );
+  }
+  for (const item of composeAuxiliaryIndexes(root, scan.auxiliaryGroups)) {
+    const actual = exists(item.absPath) ? fs.readFileSync(item.absPath, 'utf8') : '';
+    if (actual === item.content) continue;
+    const key = actual ? 'cli.rules.ruleIndexOutdated' : 'cli.rules.ruleIndexHint';
+    diagnostics.push(
+      createDiagnostic(
+        actual ? 'agents/auxiliary-outdated' : 'agents/auxiliary-missing',
+        'error',
+        translate(key, { file: item.path }),
+        {
+          path: item.path,
           fixable: true,
         },
       ),

@@ -5,6 +5,7 @@ import {
   buildRuleDocuments,
   collectRuleSources,
   composeAgents,
+  composeAuxiliaryIndexes,
   isRulesRepo,
   readRulesConfig,
   ruleBodyLimitError,
@@ -114,7 +115,7 @@ const checkPackage = (repo, rel, fail, warn) => {
   }
 };
 
-const syncAgentsFile = ({ repo, rel, rules, config, inlineBlocks, ctx }) => {
+const syncAgentsFile = ({ repo, rel, rules, config, inlineBlocks, auxiliaryGroups, ctx }) => {
   const { options, fail, actions, fixes } = ctx;
   const limitError = ruleBodyLimitError(repo, rules, config, inlineBlocks);
   if (limitError) {
@@ -137,6 +138,35 @@ const syncAgentsFile = ({ repo, rel, rules, config, inlineBlocks, ctx }) => {
     });
     if (plans.length === 0) continue;
     actions.push(`${actual ? '更新' : '写入'}规则文档 ${relFile}`);
+    fixes.push(
+      ...plans.map((plan) => ({
+        ...plan,
+        path: rel === '.' ? plan.path : `${rel}/${plan.path}`,
+      })),
+    );
+  }
+  const auxiliary = composeAuxiliaryIndexes(repo, auxiliaryGroups ?? []);
+  const staleAuxiliary = [];
+  for (const item of auxiliary) {
+    const actual = fs.existsSync(item.absPath) ? fs.readFileSync(item.absPath, 'utf8') : '';
+    if (actual === item.content) continue;
+    const relFile = rel === '.' ? item.path : `${rel}/${item.path}`;
+    if (options.mode === 'check') {
+      fail(`${relFile} ${actual ? '索引与规则源不一致' : '缺少索引（运行 uilo-agents-md build）'}`);
+      continue;
+    }
+    staleAuxiliary.push({ actual, relFile });
+  }
+  if (options.mode !== 'check' && staleAuxiliary.length > 0) {
+    const plans = buildRuleDocuments(repo, rules, config, {
+      dryRun: options.dryRun,
+      files: ruleOutputFiles(config),
+    });
+    if (plans.length === 0) return;
+    for (const plan of plans) {
+      const relFile = rel === '.' ? plan.path : `${rel}/${plan.path}`;
+      actions.push(`${plan.action === 'write' ? '写入' : '更新'}规则索引 ${relFile}`);
+    }
     fixes.push(
       ...plans.map((plan) => ({
         ...plan,
@@ -183,7 +213,7 @@ const loadRepoSettings = ({ repo, rel, ctx }) => {
     for (const message of scan.errors) fail(`${rel}: ${message}`);
     return null;
   }
-  const { entries: rules, inlineBlocks } = scan;
+  const { entries: rules, inlineBlocks, auxiliaryGroups } = scan;
   if (rules.length === 0) {
     fail(`${rel} 未解析到规则（检查 docs/agents 挂载）`);
     return null;
@@ -191,7 +221,7 @@ const loadRepoSettings = ({ repo, rel, ctx }) => {
   if (ctx.validate && !fs.existsSync(path.join(repo, 'AGENTS.project.md'))) {
     warn(`${rel} 缺少 AGENTS.project.md（可选），仅生成按需索引`);
   }
-  return { rules, config, inlineBlocks };
+  return { rules, config, inlineBlocks, auxiliaryGroups };
 };
 
 const syncRepo = (repo, rel, ctx) => {

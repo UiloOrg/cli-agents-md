@@ -71,6 +71,12 @@ test('默认 sources 扫描公共/项目/本地规则并内联项目/本地说�
       ['项目规则定制', false],
       ['本地说明', true],
       ['本地规则', false],
+      ['项目参考', false],
+      ['操作手册', false],
+      ['项目记录', false],
+      ['本地参考', false],
+      ['本地手册', false],
+      ['本地记录', false],
     ],
   );
   const scan = collectRuleSources(root, config, { useCache: false });

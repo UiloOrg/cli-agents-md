@@ -18,6 +18,19 @@ export const RULE_THEME_NAMES = [
 ];
 
 export const DEFAULT_RULE_LIMIT = 16 * 1024;
+export const DEFAULT_TOTAL_LIMIT = 32 * 1024;
+export const DEFAULT_INDEX_LIMIT = 120;
+export const RULE_SOURCE_KINDS = ['rule', 'reference', 'runbook', 'record'];
+export const DEFAULT_PURITY_PATTERNS = [
+  ['最后更新', /最后更新/],
+  ['日期', /\b20\d{2}[-/年]\d{1,2}[-/月]\d{1,2}/],
+  ['当前实现', /当前实现/],
+  ['已实施', /已实施/],
+  ['待实现', /待实现/],
+  ['待办', /待办/],
+  ['未接入', /未接入/],
+  ['人工占位', /人工占位/],
+];
 
 const SKIP_DIRS = new Set([
   'node_modules',
@@ -179,6 +192,7 @@ const cloneDefaultSource = (source) => ({
   ...(Array.isArray(source.exclude) ? { exclude: [...source.exclude] } : {}),
   ...(Array.isArray(source.inline) ? { inline: [...source.inline] } : {}),
   ...(source.custom && typeof source.custom === 'object' ? { custom: { ...source.custom } } : {}),
+  ...(source.index ? { index: source.index } : {}),
 });
 
 const defaultRuleSources = (root) => {
@@ -213,6 +227,36 @@ const normalizeSourcesConfig = (rawSources, rootAbs, errors) => {
         errors.push(`${prefix}.desc 必须是非空字符串`);
       } else {
         desc = item.desc.trim();
+      }
+    }
+
+    let kind = 'rule';
+    if (item.kind !== undefined) {
+      if (typeof item.kind !== 'string' || !RULE_SOURCE_KINDS.includes(item.kind)) {
+        errors.push(`${prefix}.kind 只支持 ${RULE_SOURCE_KINDS.join('、')}`);
+      } else {
+        kind = item.kind;
+      }
+    }
+
+    let indexPath;
+    if (item.index !== undefined) {
+      if (typeof item.index !== 'string' || !item.index.trim()) {
+        errors.push(`${prefix}.index 必须是非空相对路径字符串`);
+      } else {
+        const normalizedIndex = normalizeGlobPattern(item.index);
+        const indexSegments = normalizedIndex.split('/');
+        if (
+          !normalizedIndex.endsWith('.md') ||
+          normalizedIndex.startsWith('/') ||
+          isAbsoluteLike(normalizedIndex) ||
+          indexSegments.includes('..') ||
+          GLOB_MAGIC.test(normalizedIndex)
+        ) {
+          errors.push(`${prefix}.index 必须是仓库内 .md 相对路径（不含通配符/..）`);
+        } else {
+          indexPath = normalizedIndex;
+        }
       }
     }
 
@@ -266,6 +310,14 @@ const normalizeSourcesConfig = (rawSources, rootAbs, errors) => {
       if (custom && item.inline !== undefined && item.inline !== false) {
         errors.push(`${prefix}.custom 不能与 inline 同时使用`);
       }
+    }
+    if (kind !== 'rule') {
+      if (inline !== false) errors.push(`${prefix}.inline 仅规则源可用`);
+      if (custom) errors.push(`${prefix}.custom 仅规则源可用`);
+      if (!desc) errors.push(`${prefix}.desc 非规则源必须提供触发说明`);
+      if (!indexPath) errors.push(`${prefix}.index 非规则源必须提供生成索引路径`);
+    } else if (item.index !== undefined) {
+      errors.push(`${prefix}.index 仅非规则源可用`);
     }
 
     let rawGlobs;
@@ -331,13 +383,22 @@ const normalizeSourcesConfig = (rawSources, rootAbs, errors) => {
         custom,
         ...(custom ? { customTarget } : {}),
         optional: item.optional === true,
+        ...(kind !== 'rule' ? { kind, index: indexPath } : {}),
       });
     }
   });
   return sources;
 };
 
-const RULE_CONFIG_KEYS = new Set(['always', 'outputs', 'sources', 'limit']);
+const RULE_CONFIG_KEYS = new Set([
+  'always',
+  'outputs',
+  'sources',
+  'limit',
+  'totalLimit',
+  'indexLimit',
+  'purity',
+]);
 
 const normalizeRulesConfig = (raw, root) => {
   const rootAbs = absoluteRoot(root);
@@ -352,6 +413,27 @@ const normalizeRulesConfig = (raw, root) => {
     } else {
       limit = raw.limit;
     }
+  }
+  let totalLimit = DEFAULT_TOTAL_LIMIT;
+  if (raw?.totalLimit !== undefined) {
+    if (!Number.isInteger(raw.totalLimit) || raw.totalLimit <= 0) {
+      errors.push('uilo.config rules.totalLimit 必须是正整数（字节）');
+    } else {
+      totalLimit = raw.totalLimit;
+    }
+  }
+  let indexLimit = DEFAULT_INDEX_LIMIT;
+  if (raw?.indexLimit !== undefined) {
+    if (!Number.isInteger(raw.indexLimit) || raw.indexLimit <= 0) {
+      errors.push('uilo.config rules.indexLimit 必须是正整数');
+    } else {
+      indexLimit = raw.indexLimit;
+    }
+  }
+  let purity = false;
+  if (raw?.purity !== undefined) {
+    if (typeof raw.purity !== 'boolean') errors.push('uilo.config rules.purity 必须是布尔值');
+    else purity = raw.purity;
   }
   const outputs = raw?.outputs;
   let outputFiles = ['AGENTS.md'];
@@ -380,6 +462,9 @@ const normalizeRulesConfig = (raw, root) => {
     outputs: outputFiles,
     sources,
     limit,
+    totalLimit,
+    indexLimit,
+    purity,
     error: errors.length > 0 ? errors.join('\n') : null,
   };
 };
@@ -406,6 +491,9 @@ export const readRulesConfig = (root) => {
       outputs: ['AGENTS.md'],
       sources: [],
       limit: DEFAULT_RULE_LIMIT,
+      totalLimit: DEFAULT_TOTAL_LIMIT,
+      indexLimit: DEFAULT_INDEX_LIMIT,
+      purity: false,
       error: loaded.error,
     };
   }
@@ -431,12 +519,27 @@ const validateShape = (entry, errors) => {
   }
 };
 
-const validateTopLevel = (meta, entry, errors) => {
+const NON_RULE_META_FIELDS = new Set([
+  'relatedRules',
+  'questions',
+  'keywords',
+  'updated',
+  'source',
+  'verify',
+]);
+
+const validateTopLevel = (meta, entry, errors, kind = 'rule') => {
   for (const key of Object.keys(meta)) {
-    if (!SKILL_FIELDS.has(key)) {
+    if (!SKILL_FIELDS.has(key) && !(kind !== 'rule' && NON_RULE_META_FIELDS.has(key))) {
       errors.push(`${entry.path}: 顶层字段 ${key} 不在 Agent Skills 规范内（应放入 metadata）`);
     }
   }
+};
+
+const parseTextList = (value) => {
+  if (value === undefined || value === null || value === '') return [];
+  if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean);
+  return [String(value).trim()].filter(Boolean);
 };
 
 const renderInlineMeta = (parsed, rel) => {
@@ -629,8 +732,13 @@ const resolveInlineSelectors = ({ rootAbs, source, sourceIndex, sourceEntries, e
   return selected;
 };
 
-const resolveAlways = (rootAbs, { always, entries, inlinePaths, errors }) => {
+const resolveAlways = (
+  rootAbs,
+  { always, entries, inlinePaths, errors, auxiliaryEntries = [] },
+) => {
   const byPath = new Map(entries.map((entry) => [entry.path, entry]));
+  const auxiliaryPaths = new Set(auxiliaryEntries.map((entry) => entry.path));
+  const auxiliaryIds = new Set(auxiliaryEntries.map((entry) => entry.id));
   const resolved = [];
   const seen = new Set();
   const add = (entry) => {
@@ -647,8 +755,16 @@ const resolveAlways = (rootAbs, { always, entries, inlinePaths, errors }) => {
         errors.push(`uilo.config rules.always 文档已被 inline 内联：${rel}`);
         continue;
       }
+      if (auxiliaryPaths.has(rel)) {
+        errors.push(`uilo.config rules.always 只能选择规则文档：${rel}`);
+        continue;
+      }
       const entry = byPath.get(rel);
       if (entry) add(entry);
+      continue;
+    }
+    if (auxiliaryIds.has(raw)) {
+      errors.push(`uilo.config rules.always 只能选择规则文档：${raw}`);
       continue;
     }
     const matches = entries.filter((entry) => entry.id === raw);
@@ -672,14 +788,17 @@ export function collectRuleSources(root, rawConfig, options = {}) {
   const missing = [];
   const inlineBlocksWithSource = [];
   const groups = [];
+  const auxiliaryGroups = [];
   const customBindings = [];
   const stats = { parsedFiles: 0, totalFiles: 0 };
   if (config.error) {
     return {
       config,
       groups,
+      auxiliaryGroups: [],
       inlineBlocks: [],
       entries: [],
+      auxiliaryEntries: [],
       alwaysEntries: [],
       customBindings,
       missing,
@@ -688,10 +807,16 @@ export function collectRuleSources(root, rawConfig, options = {}) {
     };
   }
 
+  const generatedIndexPaths = new Set(
+    config.sources
+      .filter((source) => (source.kind ?? 'rule') !== 'rule' && source.index)
+      .map((source) => source.index),
+  );
   const plan = config.sources.map((source, sourceIndex) => {
     const matched = new Map();
     for (const pattern of source.glob) {
       for (const [rel, matchedPattern] of scanGlobMatches(rootAbs, pattern, source.exclude)) {
+        if (generatedIndexPaths.has(rel)) continue;
         if (!matched.has(rel)) matched.set(rel, matchedPattern);
       }
     }
@@ -702,6 +827,7 @@ export function collectRuleSources(root, rawConfig, options = {}) {
   const seenNames = new Map();
   for (const { source, sourceIndex, matched } of plan) {
     if (source.inline !== true) continue;
+    if ((source.kind ?? 'rule') !== 'rule') continue;
     if (matched.size === 0) {
       if (!source.optional) {
         errors.push(`uilo.config rules.sources[${sourceIndex}]（${source.name}）未匹配到任何文档`);
@@ -745,7 +871,8 @@ export function collectRuleSources(root, rawConfig, options = {}) {
   }
 
   const indexedPaths = new Map();
-  const allEntries = [];
+  const ruleEntries = [];
+  const auxiliaryEntries = [];
   for (const { source, sourceIndex, matched } of plan) {
     if (source.inline === true) continue;
     if (matched.size === 0) {
@@ -776,11 +903,13 @@ export function collectRuleSources(root, rawConfig, options = {}) {
     }
     if (invalidBase || !baseDir) continue;
 
+    const kind = source.kind ?? 'rule';
     const group = {
       name: source.name,
       ...(source.desc !== undefined ? { desc: source.desc } : {}),
       baseDir,
       entries: [],
+      ...(kind !== 'rule' ? { kind, index: source.index } : {}),
     };
     const seenIds = new Map();
     const sourceEntries = [];
@@ -823,9 +952,20 @@ export function collectRuleSources(root, rawConfig, options = {}) {
         path: rel,
         absPath,
         source: source.name,
+        ...(kind !== 'rule'
+          ? {
+              kind,
+              relatedRules: parseTextList(meta.relatedRules),
+              questions: parseTextList(meta.questions),
+              keywords: parseTextList(meta.keywords),
+              ...(meta.updated !== undefined ? { updated: String(meta.updated) } : {}),
+              ...(meta.source !== undefined ? { docSource: String(meta.source) } : {}),
+              ...(meta.verify !== undefined ? { verify: String(meta.verify) } : {}),
+            }
+          : {}),
       };
       validateShape(entry, errors);
-      validateTopLevel(meta, entry, errors);
+      validateTopLevel(meta, entry, errors, kind);
       if (entry.name && seenNames.has(entry.name)) {
         errors.push(`${rel}: name 重复（${entry.name}，已用于 ${seenNames.get(entry.name)}）`);
       } else if (entry.name) {
@@ -834,7 +974,8 @@ export function collectRuleSources(root, rawConfig, options = {}) {
       sourceEntries.push(entry);
     }
     sourceEntries.sort((a, b) => a.id.localeCompare(b.id) || a.path.localeCompare(b.path));
-    allEntries.push(...sourceEntries);
+    if (kind === 'rule') ruleEntries.push(...sourceEntries);
+    else auxiliaryEntries.push(...sourceEntries);
 
     if (Array.isArray(source.inline)) {
       const selected = resolveInlineSelectors({
@@ -870,7 +1011,10 @@ export function collectRuleSources(root, rawConfig, options = {}) {
     } else {
       group.entries = sourceEntries;
     }
-    if (group.entries.length > 0) groups.push(group);
+    if (group.entries.length > 0) {
+      if (kind === 'rule') groups.push(group);
+      else auxiliaryGroups.push(group);
+    }
   }
 
   const sourceByName = new Map(
@@ -895,6 +1039,10 @@ export function collectRuleSources(root, rawConfig, options = {}) {
     }
     if (targetPlan.source.custom) {
       errors.push(`${prefix}: target 不能是 custom 源：${targetName}`);
+      continue;
+    }
+    if ((targetPlan.source.kind ?? 'rule') !== 'rule') {
+      errors.push(`${prefix}: target 必须是规则源：${targetName}`);
       continue;
     }
     if (targetPlan.source.inline === true || Array.isArray(targetPlan.source.inline)) {
@@ -937,6 +1085,23 @@ export function collectRuleSources(root, rawConfig, options = {}) {
     }
   }
 
+  const ruleIds = new Set(ruleEntries.map((entry) => entry.id));
+  for (const entry of auxiliaryEntries) {
+    if (!entry.relatedRules || entry.relatedRules.length === 0) {
+      errors.push(`${entry.path}: 非规则文档必须提供 relatedRules（至少关联一条规则）`);
+    } else {
+      for (const ruleId of entry.relatedRules) {
+        if (!ruleIds.has(ruleId)) {
+          errors.push(`${entry.path}: relatedRules 指向不存在的规则 ID：${ruleId}`);
+        }
+      }
+    }
+    if (entry.kind === 'record') {
+      if (!entry.updated) errors.push(`${entry.path}: 记录文档必须提供 updated（更新时间）`);
+      if (!entry.verify) errors.push(`${entry.path}: 记录文档必须提供 verify（核验命令）`);
+    }
+  }
+
   if (useCache) writeJson(path.join(stateDir, 'rules-index.json'), nextCache);
 
   const inlineBlocks = inlineBlocksWithSource
@@ -945,15 +1110,18 @@ export function collectRuleSources(root, rawConfig, options = {}) {
   const entries = groups.flatMap((group) => group.entries);
   const alwaysEntries = resolveAlways(rootAbs, {
     always: config.always,
-    entries: allEntries,
+    entries: ruleEntries,
     inlinePaths,
     errors,
+    auxiliaryEntries,
   });
   return {
     config,
     groups,
+    auxiliaryGroups,
     inlineBlocks,
     entries,
+    auxiliaryEntries,
     alwaysEntries,
     customBindings,
     missing,
@@ -977,8 +1145,7 @@ export function validateRules(root) {
   const errors = [...scan.errors];
   if (!config.error) {
     try {
-      const limitError = ruleBodyLimitError(root, scan.entries, config, scan.inlineBlocks);
-      if (limitError) errors.push(limitError);
+      errors.push(...ruleContentLimitErrors(root, scan, config));
     } catch (error) {
       errors.push(error.message);
     }
@@ -988,6 +1155,7 @@ export function validateRules(root) {
 
 const AGENTS_NOTE =
   '> 生成物：由 `uilo-agents-md build` 按 `uilo.config.*` 的 `rules` 配置生成，勿手改；修改规则文档或配置后重新运行 `uilo-agents-md build` 重建。';
+const KIND_LABELS = { reference: '参考', runbook: '手册', record: '记录' };
 
 const buildGateSection = (alwaysEntries) => {
   if (alwaysEntries.length === 0) return '';
@@ -1015,7 +1183,35 @@ const buildBindingLines = (bindings) =>
       `- 「${source}」↔「${target}」：同名 ID 必须成对读取；命中其中任一条时必须同时读取该 ID 在两组下的全部条目（无论位于必读门禁还是按需索引），缺少任一视为未执行该规则。`,
   );
 
-const buildIndexSection = (groups, bindings = []) => {
+const addRelatedByRule = (byRule, group, ruleId) => {
+  let bySource = byRule.get(ruleId);
+  if (!bySource) {
+    bySource = new Map();
+    byRule.set(ruleId, bySource);
+  }
+  const key = `${group.kind}:${group.index}`;
+  const item = bySource.get(key) ?? {
+    kind: group.kind,
+    index: group.index,
+    count: 0,
+  };
+  item.count += 1;
+  bySource.set(key, item);
+};
+
+const buildRelatedByRule = (auxiliaryGroups = []) => {
+  const byRule = new Map();
+  for (const group of auxiliaryGroups) {
+    for (const entry of group.entries) {
+      for (const ruleId of entry.relatedRules ?? []) {
+        addRelatedByRule(byRule, group, ruleId);
+      }
+    }
+  }
+  return byRule;
+};
+
+const buildIndexSection = (groups, bindings = [], relatedByRule = new Map()) => {
   if (groups.length === 0) return '';
   const sections = groups.map((group) => {
     const lines = [`### ${group.name}`, ''];
@@ -1026,6 +1222,13 @@ const buildIndexSection = (groups, bindings = []) => {
         .replace(/\s+/g, ' ')
         .trim();
       lines.push(`- \`${entry.id}\` — ${description}`);
+      const related = relatedByRule.get(entry.id);
+      if (related) {
+        for (const item of [...related.values()].sort((a, b) => a.index.localeCompare(b.index))) {
+          const label = KIND_LABELS[item.kind] ?? '文档';
+          lines.push(`  - ↳ ${label}：\`${item.index}\`（相关 ${item.count} 项）`);
+        }
+      }
     }
     return lines.join('\n');
   });
@@ -1040,6 +1243,49 @@ const buildIndexSection = (groups, bindings = []) => {
     ...sections.flatMap((section) => ['', section]),
   ].join('\n');
 };
+
+export const composeAuxiliaryIndex = (group) => {
+  const lines = [
+    `> 生成物：由 \`uilo-agents-md build\` 按 \`uilo.config.*\` 的 \`rules.sources\` 生成（kind: ${group.kind}），勿手改；修改源文档后重新运行 \`uilo-agents-md build\` 重建。`,
+    '',
+    `# ${group.name}`,
+    '',
+    `- 类型：${group.kind}（非规则，冲突时以规则与代码/测试为准）`,
+    `- 触发说明：${group.desc ?? ''}`,
+    `- 基准目录：\`${group.baseDir}\``,
+    '',
+    '## 文档',
+    '',
+    ...group.entries.map((entry) => {
+      const lines = [
+        `- \`${entry.id}\` — ${String(entry.description ?? '')
+          .replace(/\s+/g, ' ')
+          .trim()} — \`${entry.path}\``,
+      ];
+      if (entry.relatedRules?.length) {
+        lines.push(`  - 关联规则：${entry.relatedRules.map((id) => `\`${id}\``).join('、')}`);
+      }
+      if (entry.questions?.length) lines.push(`  - 适用问题：${entry.questions.join('；')}`);
+      if (entry.keywords?.length) lines.push(`  - 关键词：${entry.keywords.join('、')}`);
+      if (entry.updated) lines.push(`  - 更新时间：${entry.updated}`);
+      if (entry.docSource) lines.push(`  - 来源：${entry.docSource}`);
+      if (entry.verify) lines.push(`  - 核验：${entry.verify}`);
+      return lines.join('\n');
+    }),
+  ];
+  return `${lines.join('\n')}\n`;
+};
+
+export const composeAuxiliaryIndexes = (root, groups) =>
+  (groups ?? []).map((group) => {
+    const abs = path.resolve(root, group.index);
+    return {
+      group,
+      path: group.index,
+      absPath: abs,
+      content: composeAuxiliaryIndex(group),
+    };
+  });
 
 export const composeAgents = (root, _rules, config, { withIndex = true } = {}) => {
   const normalized = normalizeConfigInput(root, config ?? {});
@@ -1056,7 +1302,8 @@ export const composeAgents = (root, _rules, config, { withIndex = true } = {}) =
       entries: group.entries.filter((entry) => !alwaysPaths.has(entry.path)),
     }))
     .filter((group) => group.entries.length > 0);
-  const index = withIndex ? buildIndexSection(indexGroups, scan.customBindings) : '';
+  const relatedByRule = buildRelatedByRule(scan.auxiliaryGroups);
+  const index = withIndex ? buildIndexSection(indexGroups, scan.customBindings, relatedByRule) : '';
   return [AGENTS_NOTE, gate, inline, index].filter(Boolean).join('\n\n') + '\n';
 };
 
@@ -1076,14 +1323,71 @@ export const ruleBodyLimitError = (root, rules, config, inlineBlocks = []) => {
   return `规则文档正文超过 ${limit} 字节（当前 ${size} 字节；rules.limit 可调整）。请精简 inline 源、移出 inline 或调高 rules.limit：\n${detail}`;
 };
 
+export const ruleIndexEntryCount = (scan) => {
+  const alwaysPaths = new Set((scan.alwaysEntries ?? []).map((entry) => entry.path));
+  return (scan.groups ?? []).reduce(
+    (total, group) => total + group.entries.filter((entry) => !alwaysPaths.has(entry.path)).length,
+    0,
+  );
+};
+
+const purityLineError = (rel, lineIndex, line) => {
+  for (const [label, pattern] of DEFAULT_PURITY_PATTERNS) {
+    if (pattern.test(line)) {
+      return `${rel}:${lineIndex + 1} 规则文档包含疑似状态/记录内容「${label}」（请移到非规则文档，或关闭 rules.purity）`;
+    }
+  }
+  return null;
+};
+
+const purityErrorsForScan = (scan) => {
+  const errors = [];
+  const docs = new Map();
+  for (const group of scan.groups ?? []) {
+    for (const entry of group.entries) {
+      docs.set(entry.path, fs.readFileSync(entry.absPath, 'utf8'));
+    }
+  }
+  for (const block of scan.inlineBlocks ?? []) {
+    for (const file of block.files) docs.set(file.path, file.content);
+  }
+  for (const [rel, text] of docs) {
+    for (const [lineIndex, line] of text.split('\n').entries()) {
+      const error = purityLineError(rel, lineIndex, line);
+      if (error) errors.push(error);
+    }
+  }
+  return errors;
+};
+
+export const ruleContentLimitErrors = (root, scan, config) => {
+  const errors = [];
+  const bodyError = ruleBodyLimitError(root, scan.entries, config, scan.inlineBlocks);
+  if (bodyError) errors.push(bodyError);
+  const totalBytes = Buffer.byteLength(composeAgents(root, scan.entries, config), 'utf8');
+  const totalLimit = config.totalLimit ?? DEFAULT_TOTAL_LIMIT;
+  if (totalBytes > totalLimit) {
+    errors.push(
+      `规则文档总大小超过 ${totalLimit} 字节（当前 ${totalBytes} 字节；rules.totalLimit 可调整）。请减少索引条目或把非规则文档移出规则源。`,
+    );
+  }
+  const entries = ruleIndexEntryCount(scan);
+  const indexLimit = config.indexLimit ?? DEFAULT_INDEX_LIMIT;
+  if (entries > indexLimit) {
+    errors.push(`按需索引条目超过 ${indexLimit} 条（当前 ${entries} 条；rules.indexLimit 可调整）`);
+  }
+  if (config.purity) errors.push(...purityErrorsForScan(scan));
+  return errors;
+};
+
 export const buildRuleDocuments = (root, rules, config, { dryRun = false, files } = {}) => {
   const normalized = normalizeConfigInput(root, config ?? {});
   const scan = collectRuleSources(root, normalized, { useCache: false });
   if (scan.errors.length > 0) {
     throw new Error([...new Set(scan.errors)].join('\n'));
   }
-  const limitError = ruleBodyLimitError(root, scan.entries, normalized, scan.inlineBlocks);
-  if (limitError) throw new Error(limitError);
+  const limitErrors = ruleContentLimitErrors(root, scan, normalized);
+  if (limitErrors.length > 0) throw new Error([...new Set(limitErrors)].join('\n'));
   const targets = [...new Set(files?.length ? files : ruleOutputFiles(normalized))];
   const content = composeAgents(root, scan.entries, normalized);
   const changes = [];
@@ -1098,6 +1402,17 @@ export const buildRuleDocuments = (root, rules, config, { dryRun = false, files 
       action: actual ? 'update' : 'write',
       target,
       content,
+    });
+  }
+  for (const item of composeAuxiliaryIndexes(root, scan.auxiliaryGroups)) {
+    const actual = fs.existsSync(item.absPath) ? fs.readFileSync(item.absPath, 'utf8') : '';
+    if (actual === item.content) continue;
+    changes.push({
+      code: actual ? 'agents/auxiliary-updated' : 'agents/auxiliary-generated',
+      path: item.path,
+      action: actual ? 'update' : 'write',
+      target: item.absPath,
+      content: item.content,
     });
   }
   if (!dryRun && changes.length > 0) {
