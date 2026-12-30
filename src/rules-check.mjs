@@ -102,15 +102,17 @@ export function checkPlaintextTokens(root, fail) {
   }
 }
 
+export const isMinimalAgentsBootstrap = (text) =>
+  text.includes('[BOOTSTRAP.md](./BOOTSTRAP.md)') &&
+  text.includes('本文件是受版本控制的初始化引导');
+
 export function checkGithubTokenRule(root, fail, file = path.join(root, 'AGENTS.md')) {
   const agents = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   // 子仓 AGENTS.md / CLAUDE.md 是生成物，内容由 sources 扫描与 inline/索引决定；结论只校验在手写规则源上。
   const generated = agents.includes('生成物：由 `uilo-agents-md');
-  const minimalBootstrap =
-    agents.includes('BOOTSTRAP.md') && /初始(化|引导).*受版本控制|初始化引导/.test(agents);
   if (
     !generated &&
-    !minimalBootstrap &&
+    !isMinimalAgentsBootstrap(agents) &&
     !agents.includes(`security find-generic-password -s ${GITHUB_TOKEN_SERVICE} -w`)
   ) {
     fail(

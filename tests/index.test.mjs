@@ -241,3 +241,20 @@ test('CLI：build 与 check --only 读写分离', () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('CLI：最小引导 AGENTS.md 通过 agents 校验', () => {
+  const root = makeProject();
+  const run = makeRunner(root);
+  try {
+    write(
+      root,
+      'AGENTS.md',
+      '# 必读\n\n必须先完整阅读 [BOOTSTRAP.md](./BOOTSTRAP.md)，按其中流程完成子仓库同步与规则构建后再开始工作。\n\n> 本文件是受版本控制的初始化引导。运行 `uilo-agents-md build` 后会被完整规则覆盖；生成结果不提交，禁止手改。\n',
+    );
+    assert.equal(run(['check', '--only', 'agents']).status, 0);
+    write(root, 'AGENTS.md', '# 其它\n');
+    assert.equal(run(['check', '--only', 'agents']).status, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

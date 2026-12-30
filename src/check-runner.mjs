@@ -11,7 +11,7 @@ import {
   ruleOutputFiles,
   validateRules,
 } from './index.mjs';
-import { runRulesCheck } from './rules-check.mjs';
+import { isMinimalAgentsBootstrap, runRulesCheck } from './rules-check.mjs';
 import { checkSubComponents } from './sub-components.mjs';
 
 export const CHECK_FACETS = ['rules', 'agents', 'components', 'i18n', 'sub-components'];
@@ -132,7 +132,7 @@ const checkRootAgents = ({ root, translate }) => {
     const target = path.resolve(root, file);
     const rel = path.relative(root, target).split(path.sep).join('/') || file;
     const actual = exists(target) ? fs.readFileSync(target, 'utf8') : '';
-    if (actual === expected) continue;
+    if (actual === expected || isMinimalAgentsBootstrap(actual)) continue;
     const key = actual ? 'cli.rules.ruleIndexOutdated' : 'cli.rules.ruleIndexHint';
     diagnostics.push(
       createDiagnostic(
