@@ -106,8 +106,11 @@ export function checkGithubTokenRule(root, fail, file = path.join(root, 'AGENTS.
   const agents = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   // 子仓 AGENTS.md / CLAUDE.md 是生成物，内容由 sources 扫描与 inline/索引决定；结论只校验在手写规则源上。
   const generated = agents.includes('生成物：由 `uilo-agents-md');
+  const minimalBootstrap =
+    agents.includes('BOOTSTRAP.md') && /初始(化|引导).*受版本控制|初始化引导/.test(agents);
   if (
     !generated &&
+    !minimalBootstrap &&
     !agents.includes(`security find-generic-password -s ${GITHUB_TOKEN_SERVICE} -w`)
   ) {
     fail(

@@ -23,7 +23,8 @@
     "test": "node --test tests/*.test.mjs",
     "test:rules": "node src/cli.mjs check",
     "ci": "uilo-ci",
-    "prepare": "simple-git-hooks"
+    "prepare": "simple-git-hooks",
+    "prepublishOnly": "pnpm test"
   },
   "devDependencies": {
     "@uilo/config": "^1.0.0",
@@ -61,7 +62,8 @@
     "access": "public"
   },
   "simple-git-hooks": {
-    "pre-commit": "pnpm exec lint-staged"
+    "pre-commit": "pnpm exec lint-staged && node -e \"const {execFileSync}=require('node:child_process');const s=execFileSync('git',['show',':AGENTS.md'],{encoding:'utf8'});if(!s.includes('[BOOTSTRAP.md]'))process.exit(1)\"",
+    "pre-push": "pnpm run ci"
   },
   "dependencies": {
     "@uilo/cli-i18n": "^1.0.0",

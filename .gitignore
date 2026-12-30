@@ -9,6 +9,8 @@ coverage/
 tests/artifacts/
 .npmrc
 
-/AGENTS.md
 /AGENTS.local.md
 /docs/agents/AGENTS.md
+
+# 规则索引产物（本地生成；最小引导 AGENTS.md 需强制跟踪，构建后生成内容不提交）
+/AGENTS.md
