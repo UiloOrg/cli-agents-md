@@ -138,7 +138,8 @@ const resolveThemes = (themeRoot) => {
   const themes = {};
   for (const entry of fs.readdirSync(themeRoot, { withFileTypes: true })) {
     if (!entry.isDirectory() || !RULE_THEME_NAMES.includes(entry.name)) continue;
-    themes[entry.name] = readThemeFiles(path.join(themeRoot, entry.name));
+    const files = readThemeFiles(path.join(themeRoot, entry.name));
+    if (files.length > 0) themes[entry.name] = files;
   }
   return themes;
 };

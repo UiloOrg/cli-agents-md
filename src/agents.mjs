@@ -11,6 +11,7 @@ import {
   ruleBodyLimitError,
   ruleOutputFiles,
 } from './index.mjs';
+import { isMinimalAgentsBootstrap } from './rules-check.mjs';
 
 export const discoverRuleRoots = (root, { maxDepth = 6 } = {}) => {
   const found = [];
@@ -126,7 +127,7 @@ const syncAgentsFile = ({ repo, rel, rules, config, inlineBlocks, auxiliaryGroup
   for (const file of ruleOutputFiles(config)) {
     const target = path.join(repo, file);
     const actual = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
-    if (actual === expected) continue;
+    if (actual === expected || isMinimalAgentsBootstrap(actual)) continue;
     const relFile = rel === '.' ? file : `${rel}/${file}`;
     if (options.mode === 'check') {
       fail(`${relFile} ${actual ? '产物与规则源不一致' : '缺少产物（运行 uilo-agents-md build）'}`);

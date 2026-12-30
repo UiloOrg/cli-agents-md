@@ -233,7 +233,11 @@ export interface BuildRuleDocumentsOptions {
 /** 单个规则文档构建结果。 @en Single rule document build result. */
 export interface RuleDocumentChange {
   /** 诊断代码。 @en Diagnostic code. */
-  code: 'agents/generated' | 'agents/updated' | 'agents/auxiliary-generated' | 'agents/auxiliary-updated';
+  code:
+    | 'agents/generated'
+    | 'agents/updated'
+    | 'agents/auxiliary-generated'
+    | 'agents/auxiliary-updated';
   /** 相对仓库根目录的路径。 @en Path relative to the repository root. */
   path: string;
   /** 写入动作。 @en Write action. */
@@ -360,7 +364,10 @@ export declare function composeAuxiliaryIndexes(
  * 规则按需索引条目数（不含 always 与 inline）。
  * @en Count rule index entries (excluding always and inline).
  */
-export declare function ruleIndexEntryCount(scan: { groups: RuleSourceGroup[]; alwaysEntries?: RuleEntry[] }): number;
+export declare function ruleIndexEntryCount(scan: {
+  groups: RuleSourceGroup[];
+  alwaysEntries?: RuleEntry[];
+}): number;
 
 /**
  * 校验规则正文、总大小、索引条目数与非规则 purity 标记。
