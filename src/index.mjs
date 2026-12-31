@@ -1584,7 +1584,7 @@ const buildIndexSection = (groups, bindings = [], relatedByRule = new Map()) => 
   if (groups.length === 0) return '';
   const sections = groups.map((group) => buildGroupSection(group, relatedByRule));
   const bindingBlock = bindings.length
-    ? ['', '规则绑定（强制）：', ...buildBindingLines(bindings)]
+    ? ['', '规则绑定（强制）：', '', ...buildBindingLines(bindings)]
     : [];
   return [
     '## 按需索引',
