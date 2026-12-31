@@ -83,7 +83,7 @@ test('custom: true 默认绑定公共规则，同名定制进入索引并生成�
   const agents = composeAgents(root, scan.entries, config);
   assert.match(
     agents,
-    /规则绑定（强制）：\n- 「项目定制」↔「公共规则」：同名 ID 必须成对读取；命中其中任一条时必须同时读取该 ID 在两组下的全部条目（无论位于必读门禁还是按需索引），缺少任一视为未执行该规则。/,
+    /规则绑定（强制）：\n\n- 「项目定制」↔「公共规则」：同名 ID 必须成对读取；命中其中任一条时必须同时读取该 ID 在两组下的全部条目（无论位于必读门禁还是按需索引），缺少任一视为未执行该规则。/,
   );
   assert.ok(agents.indexOf('规则绑定（强制）') < agents.indexOf('### 公共规则'));
   assert.match(agents, /### 项目定制[\s\S]*- `rule-a-custom` — 项目差异：规则 A — `core\/a`/);
