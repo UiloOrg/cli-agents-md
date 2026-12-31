@@ -197,8 +197,8 @@ const checkLinks = (root, file, label, fail) => {
 const KIT_ALLOWED_PATHS = [
   /^packages\/(basic|form|feedback|layout|navigation|overlay|data)\/[^/]+$/,
   /^packages\/(commons|hooks|functions)\/[^/]+$/,
-  /^docs\/agents\/(core|testing|frontend|workspace)$/,
-  /^docs\/agents\.custom\/(core|testing|frontend|workspace)$/,
+  /^docs\/agents\/(core|engineering|testing|frontend|workspace)$/,
+  /^docs\/agents\.custom\/(core|engineering|testing|frontend|workspace)$/,
   /^docs\/agents\.custom\/private$/,
 ];
 
