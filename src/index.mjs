@@ -5,8 +5,11 @@ import path from 'node:path';
 import { loadUiloConfig } from '@uilo/config/docs';
 import { defaultRules, defaultRulesRepo } from '@uilo/config/rules';
 
+import { LEGACY_SELECTOR_ALIASES } from './legacy-aliases.mjs';
+
 export const RULE_THEME_NAMES = [
   'core',
+  'engineering',
   'testing',
   'frontend',
   'security',
@@ -42,7 +45,14 @@ const SKIP_DIRS = new Set([
   '.turbo',
 ]);
 const SKIPPED_GLOB_SEGMENTS = new Set([...SKIP_DIRS, 'templates', '.cache']);
-const SKILL_FIELDS = new Set(['name', 'description', 'license', 'compatibility', 'metadata']);
+const SKILL_FIELDS = new Set([
+  'name',
+  'description',
+  'license',
+  'compatibility',
+  'metadata',
+  'allowed-tools',
+]);
 const GLOB_MAGIC = /[*?[\]{}()]/;
 
 const hashText = (text) => crypto.createHash('sha256').update(text).digest('hex');
@@ -190,6 +200,7 @@ const cloneDefaultSource = (source) => ({
   ...source,
   ...(Array.isArray(source.glob) ? { glob: [...source.glob] } : {}),
   ...(Array.isArray(source.exclude) ? { exclude: [...source.exclude] } : {}),
+  ...(Array.isArray(source.relatedRules) ? { relatedRules: [...source.relatedRules] } : {}),
   ...(Array.isArray(source.inline) ? { inline: [...source.inline] } : {}),
   ...(source.custom && typeof source.custom === 'object' ? { custom: { ...source.custom } } : {}),
   ...(source.index ? { index: source.index } : {}),
@@ -200,9 +211,67 @@ const defaultRuleSources = (root) => {
   return defaults.sources.map(cloneDefaultSource);
 };
 
-const normalizeSourcesConfig = (rawSources, rootAbs, errors) => {
+const normalizeAliasMap = (value, label, errors) => {
+  const result = {};
+  if (value === undefined) return result;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    errors.push(`${label} 必须是键值映射`);
+    return result;
+  }
+  for (const [rawKey, rawValue] of Object.entries(value)) {
+    const key = typeof rawKey === 'string' ? rawKey.trim() : '';
+    if (!key) {
+      errors.push(`${label} 的 key 必须是非空字符串`);
+      continue;
+    }
+    const values =
+      typeof rawValue === 'string'
+        ? [rawValue.trim()]
+        : Array.isArray(rawValue)
+          ? rawValue.map((item) => (typeof item === 'string' ? item.trim() : ''))
+          : [];
+    if (values.length === 0 || values.some((item) => !item)) {
+      errors.push(`${label}.${key} 必须是非空字符串或非空字符串数组`);
+      continue;
+    }
+    result[key] = [...new Set(values)];
+  }
+  return result;
+};
+
+const aliasPatternEntries = (aliases) => {
+  const result = [];
+  for (const map of [LEGACY_SELECTOR_ALIASES, aliases.selectorAliases, aliases.pathAliases]) {
+    for (const [key, rawValues] of Object.entries(map ?? {})) {
+      result.push([key, Array.isArray(rawValues) ? rawValues : [rawValues]]);
+    }
+  }
+  return result;
+};
+
+const expandSourcePatterns = (patterns, aliases) => {
+  const result = new Set(patterns.map((pattern) => normalizeGlobPattern(pattern)));
+  for (const [key, values] of aliasPatternEntries(aliases)) {
+    const normalizedKey = normalizeGlobPattern(key);
+    if (!result.has(normalizedKey)) continue;
+    for (const value of values) result.add(normalizeGlobPattern(value));
+  }
+  return [...result];
+};
+
+const resolveSourceIndexAlias = (indexPath, aliases) => {
+  const normalizedIndex = normalizeGlobPattern(indexPath);
+  for (const [key, values] of aliasPatternEntries(aliases)) {
+    if (normalizeGlobPattern(key) === normalizedIndex) {
+      return normalizeGlobPattern(values[0]);
+    }
+  }
+  return normalizedIndex;
+};
+
+const normalizeSourcesConfig = (rawSources, rootAbs, errors, aliases = {}) => {
   if (rawSources === undefined)
-    return normalizeSourcesConfig(defaultRuleSources(rootAbs), rootAbs, errors);
+    return normalizeSourcesConfig(defaultRuleSources(rootAbs), rootAbs, errors, aliases);
   if (!Array.isArray(rawSources)) {
     errors.push('uilo.config rules.sources 必须是数组');
     return [];
@@ -230,12 +299,19 @@ const normalizeSourcesConfig = (rawSources, rootAbs, errors) => {
       }
     }
 
-    let kind = 'rule';
     if (item.kind !== undefined) {
-      if (typeof item.kind !== 'string' || !RULE_SOURCE_KINDS.includes(item.kind)) {
-        errors.push(`${prefix}.kind 只支持 ${RULE_SOURCE_KINDS.join('、')}`);
+      errors.push(`${prefix}.kind 已移除：仅用 index 判断内嵌/外置索引文档`);
+    }
+    let relatedRules;
+    if (item.relatedRules !== undefined) {
+      if (
+        !Array.isArray(item.relatedRules) ||
+        item.relatedRules.length === 0 ||
+        !item.relatedRules.every((value) => typeof value === 'string' && value.trim())
+      ) {
+        errors.push(`${prefix}.relatedRules 必须是非空字符串数组`);
       } else {
-        kind = item.kind;
+        relatedRules = item.relatedRules.map((value) => value.trim());
       }
     }
 
@@ -311,13 +387,14 @@ const normalizeSourcesConfig = (rawSources, rootAbs, errors) => {
         errors.push(`${prefix}.custom 不能与 inline 同时使用`);
       }
     }
-    if (kind !== 'rule') {
-      if (inline !== false) errors.push(`${prefix}.inline 仅规则源可用`);
-      if (custom) errors.push(`${prefix}.custom 仅规则源可用`);
-      if (!desc) errors.push(`${prefix}.desc 非规则源必须提供触发说明`);
-      if (!indexPath) errors.push(`${prefix}.index 非规则源必须提供生成索引路径`);
-    } else if (item.index !== undefined) {
-      errors.push(`${prefix}.index 仅非规则源可用`);
+    const external = item.index !== undefined;
+    if (external) {
+      if (inline !== false) errors.push(`${prefix}.inline 仅内嵌索引规则源可用`);
+      if (custom) errors.push(`${prefix}.custom 仅内嵌索引规则源可用`);
+      if (!desc) errors.push(`${prefix}.desc 外置索引文档源必须提供触发说明`);
+      if (!indexPath) errors.push(`${prefix}.index 外置索引文档源必须提供生成索引路径`);
+    } else if (relatedRules !== undefined) {
+      errors.push(`${prefix}.relatedRules 仅外置索引文档源可用`);
     }
 
     let rawGlobs;
@@ -332,16 +409,19 @@ const normalizeSourcesConfig = (rawSources, rootAbs, errors) => {
       errors.push(`${prefix}.glob 必须是非空字符串或字符串数组`);
       rawGlobs = [];
     }
-    const glob = rawGlobs
-      .map((pattern, globIndex) =>
-        patternToRelative(
-          rootAbs,
-          pattern,
-          errors,
-          `${prefix}.glob${rawGlobs.length > 1 ? `[${globIndex}]` : ''}`,
-        ),
-      )
-      .filter(Boolean);
+    const glob = expandSourcePatterns(
+      rawGlobs
+        .map((pattern, globIndex) =>
+          patternToRelative(
+            rootAbs,
+            pattern,
+            errors,
+            `${prefix}.glob${rawGlobs.length > 1 ? `[${globIndex}]` : ''}`,
+          ),
+        )
+        .filter(Boolean),
+      aliases,
+    );
 
     let rawExclude;
     if (item.exclude === undefined) rawExclude = [];
@@ -355,16 +435,19 @@ const normalizeSourcesConfig = (rawSources, rootAbs, errors) => {
       errors.push(`${prefix}.exclude 必须是 glob 字符串或字符串数组`);
       rawExclude = [];
     }
-    const exclude = rawExclude
-      .map((pattern, excludeIndex) =>
-        patternToRelative(
-          rootAbs,
-          pattern,
-          errors,
-          `${prefix}.exclude${rawExclude.length > 1 ? `[${excludeIndex}]` : ''}`,
-        ),
-      )
-      .filter(Boolean);
+    const exclude = expandSourcePatterns(
+      rawExclude
+        .map((pattern, excludeIndex) =>
+          patternToRelative(
+            rootAbs,
+            pattern,
+            errors,
+            `${prefix}.exclude${rawExclude.length > 1 ? `[${excludeIndex}]` : ''}`,
+          ),
+        )
+        .filter(Boolean),
+      aliases,
+    );
     if (inline !== true) {
       for (const pattern of glob) {
         if (!GLOB_MAGIC.test(pattern)) {
@@ -383,7 +466,8 @@ const normalizeSourcesConfig = (rawSources, rootAbs, errors) => {
         custom,
         ...(custom ? { customTarget } : {}),
         optional: item.optional === true,
-        ...(kind !== 'rule' ? { kind, index: indexPath } : {}),
+        ...(external ? { index: resolveSourceIndexAlias(indexPath, aliases) } : {}),
+        ...(external && relatedRules ? { relatedRules } : {}),
       });
     }
   });
@@ -398,6 +482,10 @@ const RULE_CONFIG_KEYS = new Set([
   'totalLimit',
   'indexLimit',
   'purity',
+  'minimalBootstrap',
+  'locale',
+  'selectorAliases',
+  'pathAliases',
 ]);
 
 const normalizeRulesConfig = (raw, root) => {
@@ -435,6 +523,14 @@ const normalizeRulesConfig = (raw, root) => {
     if (typeof raw.purity !== 'boolean') errors.push('uilo.config rules.purity 必须是布尔值');
     else purity = raw.purity;
   }
+  let minimalBootstrap = true;
+  if (raw?.minimalBootstrap !== undefined) {
+    if (typeof raw.minimalBootstrap !== 'boolean') {
+      errors.push('uilo.config rules.minimalBootstrap 必须是布尔值');
+    } else {
+      minimalBootstrap = raw.minimalBootstrap;
+    }
+  }
   const outputs = raw?.outputs;
   let outputFiles = ['AGENTS.md'];
   if (outputs !== undefined) {
@@ -448,6 +544,20 @@ const normalizeRulesConfig = (raw, root) => {
       outputFiles = outputs;
     }
   }
+  let locale = null;
+  if (raw?.locale !== undefined) {
+    if (typeof raw.locale !== 'string' || !raw.locale.trim()) {
+      errors.push('uilo.config rules.locale 必须是非空字符串');
+    } else {
+      locale = raw.locale.trim();
+    }
+  }
+  const selectorAliases = normalizeAliasMap(
+    raw?.selectorAliases,
+    'uilo.config rules.selectorAliases',
+    errors,
+  );
+  const pathAliases = normalizeAliasMap(raw?.pathAliases, 'uilo.config rules.pathAliases', errors);
   if (raw?.always !== undefined && !Array.isArray(raw.always)) {
     errors.push('uilo.config rules.always 必须是字符串数组');
   }
@@ -456,7 +566,10 @@ const normalizeRulesConfig = (raw, root) => {
         .filter((item) => typeof item === 'string' && item.trim())
         .map((item) => item.trim())
     : [];
-  const sources = normalizeSourcesConfig(raw?.sources, rootAbs, errors);
+  const sources = normalizeSourcesConfig(raw?.sources, rootAbs, errors, {
+    selectorAliases,
+    pathAliases,
+  });
   return {
     always,
     outputs: outputFiles,
@@ -465,6 +578,10 @@ const normalizeRulesConfig = (raw, root) => {
     totalLimit,
     indexLimit,
     purity,
+    minimalBootstrap,
+    locale,
+    selectorAliases,
+    pathAliases,
     error: errors.length > 0 ? errors.join('\n') : null,
   };
 };
@@ -494,6 +611,10 @@ export const readRulesConfig = (root) => {
       totalLimit: DEFAULT_TOTAL_LIMIT,
       indexLimit: DEFAULT_INDEX_LIMIT,
       purity: false,
+      minimalBootstrap: true,
+      locale: null,
+      selectorAliases: {},
+      pathAliases: {},
       error: loaded.error,
     };
   }
@@ -503,13 +624,44 @@ export const readRulesConfig = (root) => {
 export const ruleOutputFiles = (config) =>
   Array.isArray(config?.outputs) && config.outputs.length > 0 ? config.outputs : ['AGENTS.md'];
 
-const validateShape = (entry, errors) => {
+const hasInvalidNameChar = (value) =>
+  [...String(value)].some(
+    (char) => /\s/u.test(char) || char === '/' || char === '\\' || char.charCodeAt(0) < 0x20,
+  );
+
+const validateMetadataFields = (entry, meta, errors) => {
+  if (meta.license !== undefined && typeof meta.license !== 'string') {
+    errors.push(`${entry.path}: license 必须是字符串`);
+  }
+  if (meta.compatibility !== undefined) {
+    if (typeof meta.compatibility !== 'string' || !meta.compatibility.trim()) {
+      errors.push(`${entry.path}: compatibility 必须是非空字符串`);
+    } else if (meta.compatibility.length > 500) {
+      errors.push(`${entry.path}: compatibility 超过 500 字`);
+    }
+  }
+  if (meta['allowed-tools'] !== undefined) {
+    if (typeof meta['allowed-tools'] !== 'string' || !meta['allowed-tools'].trim()) {
+      errors.push(`${entry.path}: allowed-tools 必须是非空字符串`);
+    }
+  }
+  if (meta.metadata === undefined) return;
+  if (!meta.metadata || typeof meta.metadata !== 'object' || Array.isArray(meta.metadata)) {
+    errors.push(`${entry.path}: metadata 必须是字符串键值映射`);
+    return;
+  }
+  for (const [key, value] of Object.entries(meta.metadata)) {
+    if (typeof value !== 'string') errors.push(`${entry.path}: metadata.${key} 必须是字符串`);
+  }
+};
+
+const validateShape = (entry, errors, meta = null) => {
   if (entry.name === undefined || entry.name === '') errors.push(`${entry.path}: 缺少 name`);
   if (entry.description === undefined || entry.description === '') {
     errors.push(`${entry.path}: 缺少 description`);
   }
-  if (entry.name && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(String(entry.name))) {
-    errors.push(`${entry.path}: name 必须是小写 kebab-case`);
+  if (entry.name && hasInvalidNameChar(entry.name)) {
+    errors.push(`${entry.path}: name 必须是非空字符串，且不能包含空白、路径分隔符或控制字符`);
   }
   if (entry.name && String(entry.name).length > 64) {
     errors.push(`${entry.path}: name 超过 64 字`);
@@ -517,29 +669,24 @@ const validateShape = (entry, errors) => {
   if (entry.description && String(entry.description).length > 1024) {
     errors.push(`${entry.path}: description 超过 1024 字`);
   }
+  if (meta) validateMetadataFields(entry, meta, errors);
 };
 
-const NON_RULE_META_FIELDS = new Set([
-  'relatedRules',
-  'questions',
-  'keywords',
-  'updated',
-  'source',
-  'verify',
-]);
-
-const validateTopLevel = (meta, entry, errors, kind = 'rule') => {
+const validateTopLevel = (meta, entry, errors) => {
   for (const key of Object.keys(meta)) {
-    if (!SKILL_FIELDS.has(key) && !(kind !== 'rule' && NON_RULE_META_FIELDS.has(key))) {
+    if (!SKILL_FIELDS.has(key)) {
       errors.push(`${entry.path}: 顶层字段 ${key} 不在 Agent Skills 规范内（应放入 metadata）`);
     }
   }
 };
 
-const parseTextList = (value) => {
+const parseRelationList = (value) => {
   if (value === undefined || value === null || value === '') return [];
   if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean);
-  return [String(value).trim()].filter(Boolean);
+  return String(value)
+    .split(/[,\s，]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
 };
 
 const renderInlineMeta = (parsed, rel) => {
@@ -707,24 +854,106 @@ const normalizeRepoPathSelector = (rootAbs, raw, errors, label) => {
   return rel;
 };
 
-const resolveInlineSelectors = ({ rootAbs, source, sourceIndex, sourceEntries, errors }) => {
+const substituteAliasCaptures = (template, captures) => {
+  let index = 0;
+  return String(template).replace(/\*\*|\*/g, () => captures[index++] ?? '');
+};
+
+const collectAliasMapSelectors = (map, normalizedRaw, result) => {
+  for (const [key, rawValues] of Object.entries(map ?? {})) {
+    const values = Array.isArray(rawValues) ? rawValues : [rawValues];
+    const normalizedKey = normalizeGlobPattern(key);
+    if (normalizedKey === normalizedRaw) {
+      result.push(...values);
+      continue;
+    }
+    if (GLOB_MAGIC.test(normalizedRaw) || !GLOB_MAGIC.test(normalizedKey)) continue;
+    const captures = matchGlobCaptureList(normalizedKey, normalizedRaw);
+    if (!captures) continue;
+    result.push(...values.map((value) => substituteAliasCaptures(value, captures)));
+  }
+};
+
+const collectAliasSelectors = (raw, aliases) => {
+  const result = [];
+  const normalizedRaw = normalizeGlobPattern(raw);
+  const maps = [LEGACY_SELECTOR_ALIASES, aliases?.selectorAliases, aliases?.pathAliases];
+  for (const map of maps) collectAliasMapSelectors(map, normalizedRaw, result);
+  return [...new Set(result)];
+};
+
+const matchSelectorDirect = ({ rootAbs, raw, entries, errors, label }) => {
+  const selector = String(raw).trim();
+  if (GLOB_MAGIC.test(selector)) {
+    const pattern = patternToRelative(rootAbs, selector, errors, label);
+    if (!pattern) return [];
+    return entries.filter((entry) => matchGlobCaptureList(pattern, entry.path));
+  }
+  if (/\.md$/i.test(selector)) {
+    const rel = normalizeRepoPathSelector(rootAbs, selector, errors, label);
+    if (!rel) return [];
+    return entries.filter((entry) => entry.path === rel);
+  }
+  return entries.filter((entry) => entry.id === selector || entry.name === selector);
+};
+
+const resolveSelectorEntries = ({
+  rootAbs,
+  raw,
+  entries,
+  errors,
+  label,
+  aliases,
+  seen = new Set(),
+}) => {
+  const selector = String(raw).trim();
+  if (!selector || seen.has(selector)) return [];
+  const direct = matchSelectorDirect({ rootAbs, raw: selector, entries, errors, label });
+  if (direct.length > 0) return direct;
+  const nextSeen = new Set(seen);
+  nextSeen.add(selector);
+  const matched = [];
+  const seenEntries = new Set();
+  for (const alias of collectAliasSelectors(selector, aliases)) {
+    for (const entry of resolveSelectorEntries({
+      rootAbs,
+      raw: alias,
+      entries,
+      errors,
+      label,
+      aliases,
+      seen: nextSeen,
+    })) {
+      if (!seenEntries.has(entry)) {
+        seenEntries.add(entry);
+        matched.push(entry);
+      }
+    }
+  }
+  return matched;
+};
+
+const resolveInlineSelectors = ({
+  rootAbs,
+  source,
+  sourceIndex,
+  sourceEntries,
+  errors,
+  aliases,
+}) => {
   const selected = new Set();
   const label = `uilo.config rules.sources[${sourceIndex}]（${source.name}）.inline`;
   for (const raw of source.inline) {
-    let matches = [];
-    if (GLOB_MAGIC.test(raw)) {
-      const pattern = patternToRelative(rootAbs, raw, errors, label);
-      if (!pattern) continue;
-      matches = sourceEntries.filter((entry) => matchGlobCaptureList(pattern, entry.path));
-    } else if (/\.md$/i.test(raw)) {
-      const rel = normalizeRepoPathSelector(rootAbs, raw, errors, label);
-      if (!rel) continue;
-      matches = sourceEntries.filter((entry) => entry.path === rel);
-    } else {
-      matches = sourceEntries.filter((entry) => entry.id === raw);
-    }
+    const matches = resolveSelectorEntries({
+      rootAbs,
+      raw,
+      entries: sourceEntries,
+      errors,
+      label,
+      aliases,
+    });
     if (matches.length === 0) {
-      errors.push(`${label} 未匹配任何文档：${raw}`);
+      if (!source.optional) errors.push(`${label} 未匹配任何文档：${raw}`);
       continue;
     }
     for (const entry of matches) selected.add(entry);
@@ -734,11 +963,13 @@ const resolveInlineSelectors = ({ rootAbs, source, sourceIndex, sourceEntries, e
 
 const resolveAlways = (
   rootAbs,
-  { always, entries, inlinePaths, errors, auxiliaryEntries = [] },
+  { always, entries, inlinePaths, errors, auxiliaryEntries = [], aliases },
 ) => {
   const byPath = new Map(entries.map((entry) => [entry.path, entry]));
   const auxiliaryPaths = new Set(auxiliaryEntries.map((entry) => entry.path));
-  const auxiliaryIds = new Set(auxiliaryEntries.map((entry) => entry.id));
+  const auxiliaryTokens = new Set(
+    auxiliaryEntries.flatMap((entry) => [entry.id, entry.name].filter(Boolean)),
+  );
   const resolved = [];
   const seen = new Set();
   const add = (entry) => {
@@ -759,15 +990,38 @@ const resolveAlways = (
         errors.push(`uilo.config rules.always 只能选择规则文档：${rel}`);
         continue;
       }
-      const entry = byPath.get(rel);
-      if (entry) add(entry);
+      const direct = byPath.get(rel);
+      if (direct) {
+        add(direct);
+        continue;
+      }
+      const matches = resolveSelectorEntries({
+        rootAbs,
+        raw,
+        entries,
+        errors,
+        label: 'uilo.config rules.always',
+        aliases,
+      });
+      if (matches.some((entry) => inlinePaths.has(entry.path))) {
+        errors.push(`uilo.config rules.always 选中文档已被 inline 内联：${raw}`);
+        continue;
+      }
+      for (const entry of matches) add(entry);
       continue;
     }
-    if (auxiliaryIds.has(raw)) {
+    if (auxiliaryTokens.has(raw)) {
       errors.push(`uilo.config rules.always 只能选择规则文档：${raw}`);
       continue;
     }
-    const matches = entries.filter((entry) => entry.id === raw);
+    const matches = resolveSelectorEntries({
+      rootAbs,
+      raw,
+      entries,
+      errors,
+      label: 'uilo.config rules.always',
+      aliases,
+    });
     if (matches.some((entry) => inlinePaths.has(entry.path))) {
       errors.push(`uilo.config rules.always 选中文档已被 inline 内联：${raw}`);
       continue;
@@ -785,6 +1039,10 @@ export function collectRuleSources(root, rawConfig, options = {}) {
   const cache = useCache ? loadCache(stateDir) : { files: {} };
   const nextCache = { files: {} };
   const errors = config.error ? [config.error] : [];
+  const aliases = {
+    selectorAliases: config.selectorAliases ?? {},
+    pathAliases: config.pathAliases ?? {},
+  };
   const missing = [];
   const inlineBlocksWithSource = [];
   const groups = [];
@@ -808,9 +1066,7 @@ export function collectRuleSources(root, rawConfig, options = {}) {
   }
 
   const generatedIndexPaths = new Set(
-    config.sources
-      .filter((source) => (source.kind ?? 'rule') !== 'rule' && source.index)
-      .map((source) => source.index),
+    config.sources.filter((source) => source.index).map((source) => source.index),
   );
   const plan = config.sources.map((source, sourceIndex) => {
     const matched = new Map();
@@ -827,7 +1083,7 @@ export function collectRuleSources(root, rawConfig, options = {}) {
   const seenNames = new Map();
   for (const { source, sourceIndex, matched } of plan) {
     if (source.inline !== true) continue;
-    if ((source.kind ?? 'rule') !== 'rule') continue;
+    if (source.index) continue;
     if (matched.size === 0) {
       if (!source.optional) {
         errors.push(`uilo.config rules.sources[${sourceIndex}]（${source.name}）未匹配到任何文档`);
@@ -849,7 +1105,7 @@ export function collectRuleSources(root, rawConfig, options = {}) {
         continue;
       }
       const meta = parsed.meta;
-      validateShape({ path: rel, name: meta.name, description: meta.description }, errors);
+      validateShape({ path: rel, name: meta.name, description: meta.description }, errors, meta);
       validateTopLevel(meta, { path: rel }, errors);
       if (meta.name && seenNames.has(meta.name)) {
         errors.push(`${rel}: name 重复（${meta.name}，已用于 ${seenNames.get(meta.name)}）`);
@@ -873,6 +1129,7 @@ export function collectRuleSources(root, rawConfig, options = {}) {
   const indexedPaths = new Map();
   const ruleEntries = [];
   const auxiliaryEntries = [];
+  const entriesBySource = new Map();
   for (const { source, sourceIndex, matched } of plan) {
     if (source.inline === true) continue;
     if (matched.size === 0) {
@@ -903,13 +1160,14 @@ export function collectRuleSources(root, rawConfig, options = {}) {
     }
     if (invalidBase || !baseDir) continue;
 
-    const kind = source.kind ?? 'rule';
+    const external = Boolean(source.index);
     const group = {
       name: source.name,
       ...(source.desc !== undefined ? { desc: source.desc } : {}),
       baseDir,
       entries: [],
-      ...(kind !== 'rule' ? { kind, index: source.index } : {}),
+      ...(external ? { index: source.index } : {}),
+      ...(external && source.relatedRules ? { relatedRules: [...source.relatedRules] } : {}),
     };
     const seenIds = new Map();
     const sourceEntries = [];
@@ -944,6 +1202,10 @@ export function collectRuleSources(root, rawConfig, options = {}) {
       }
       seenIds.set(id, rel);
       const meta = cachedEntry.meta;
+      const metadata =
+        meta.metadata && typeof meta.metadata === 'object' && !Array.isArray(meta.metadata)
+          ? meta.metadata
+          : {};
       const entry = {
         id,
         name: meta.name,
@@ -952,20 +1214,22 @@ export function collectRuleSources(root, rawConfig, options = {}) {
         path: rel,
         absPath,
         source: source.name,
-        ...(kind !== 'rule'
+        ...(external
           ? {
-              kind,
-              relatedRules: parseTextList(meta.relatedRules),
-              questions: parseTextList(meta.questions),
-              keywords: parseTextList(meta.keywords),
-              ...(meta.updated !== undefined ? { updated: String(meta.updated) } : {}),
-              ...(meta.source !== undefined ? { docSource: String(meta.source) } : {}),
-              ...(meta.verify !== undefined ? { verify: String(meta.verify) } : {}),
+              relatedRules: [
+                ...new Set([
+                  ...parseRelationList(source.relatedRules),
+                  ...parseRelationList(metadata.relatedRules),
+                ]),
+              ],
+              ...(metadata.updated !== undefined ? { updated: String(metadata.updated) } : {}),
+              ...(metadata.source !== undefined ? { docSource: String(metadata.source) } : {}),
+              ...(metadata.verify !== undefined ? { verify: String(metadata.verify) } : {}),
             }
           : {}),
       };
-      validateShape(entry, errors);
-      validateTopLevel(meta, entry, errors, kind);
+      validateShape(entry, errors, meta);
+      validateTopLevel(meta, entry, errors);
       if (entry.name && seenNames.has(entry.name)) {
         errors.push(`${rel}: name 重复（${entry.name}，已用于 ${seenNames.get(entry.name)}）`);
       } else if (entry.name) {
@@ -974,8 +1238,10 @@ export function collectRuleSources(root, rawConfig, options = {}) {
       sourceEntries.push(entry);
     }
     sourceEntries.sort((a, b) => a.id.localeCompare(b.id) || a.path.localeCompare(b.path));
-    if (kind === 'rule') ruleEntries.push(...sourceEntries);
-    else auxiliaryEntries.push(...sourceEntries);
+    if (!external) {
+      ruleEntries.push(...sourceEntries);
+      entriesBySource.set(source.name, sourceEntries);
+    } else auxiliaryEntries.push(...sourceEntries);
 
     if (Array.isArray(source.inline)) {
       const selected = resolveInlineSelectors({
@@ -984,6 +1250,7 @@ export function collectRuleSources(root, rawConfig, options = {}) {
         sourceIndex,
         sourceEntries,
         errors,
+        aliases,
       });
       if (selected.size > 0) {
         const files = sourceEntries
@@ -1012,7 +1279,7 @@ export function collectRuleSources(root, rawConfig, options = {}) {
       group.entries = sourceEntries;
     }
     if (group.entries.length > 0) {
-      if (kind === 'rule') groups.push(group);
+      if (!external) groups.push(group);
       else auxiliaryGroups.push(group);
     }
   }
@@ -1024,7 +1291,8 @@ export function collectRuleSources(root, rawConfig, options = {}) {
   const pairOwners = new Map();
   for (const { source, sourceIndex } of plan) {
     if (!source.custom) continue;
-    const customEntries = groupByName.get(source.name)?.entries ?? [];
+    const customGroup = groupByName.get(source.name);
+    const customEntries = customGroup?.entries ?? [];
     if (customEntries.length === 0) continue;
     const targetName = source.customTarget;
     const prefix = `uilo.config rules.sources[${sourceIndex}]（${source.name}）.custom`;
@@ -1041,21 +1309,22 @@ export function collectRuleSources(root, rawConfig, options = {}) {
       errors.push(`${prefix}: target 不能是 custom 源：${targetName}`);
       continue;
     }
-    if ((targetPlan.source.kind ?? 'rule') !== 'rule') {
+    if (targetPlan.source.index) {
       errors.push(`${prefix}: target 必须是规则源：${targetName}`);
       continue;
     }
-    if (targetPlan.source.inline === true || Array.isArray(targetPlan.source.inline)) {
-      errors.push(`${prefix}: target 不能是 inline 源：${targetName}`);
+    if (targetPlan.source.inline === true) {
+      errors.push(`${prefix}: target 不能是整组 inline 源：${targetName}`);
       continue;
     }
-    const targetGroup = groupByName.get(targetName);
-    if (!targetGroup || targetGroup.entries.length === 0) {
+    const targetEntries = entriesBySource.get(targetName) ?? [];
+    if (targetEntries.length === 0) {
       errors.push(`${prefix}: target 源未匹配到任何文档：${targetName}`);
       continue;
     }
-    customBindings.push({ source: source.name, target: targetName });
-    const targetById = new Map(targetGroup.entries.map((entry) => [entry.id, entry]));
+    const targetById = new Map(targetEntries.map((entry) => [entry.id, entry]));
+    const inlineCustomEntries = [];
+    let nonInlineCount = 0;
     for (const customEntry of customEntries) {
       const targetEntry = targetById.get(customEntry.id);
       if (!targetEntry) {
@@ -1082,23 +1351,93 @@ export function collectRuleSources(root, rawConfig, options = {}) {
           `${targetEntry.path}: target 规则文件不得引用项目定制文档：${customEntry.path}`,
         );
       }
+      if (inlinePaths.has(targetEntry.path)) inlineCustomEntries.push({ customEntry, targetEntry });
+      else nonInlineCount += 1;
     }
-  }
-
-  const ruleIds = new Set(ruleEntries.map((entry) => entry.id));
-  for (const entry of auxiliaryEntries) {
-    if (!entry.relatedRules || entry.relatedRules.length === 0) {
-      errors.push(`${entry.path}: 非规则文档必须提供 relatedRules（至少关联一条规则）`);
-    } else {
-      for (const ruleId of entry.relatedRules) {
-        if (!ruleIds.has(ruleId)) {
-          errors.push(`${entry.path}: relatedRules 指向不存在的规则 ID：${ruleId}`);
+    if (inlineCustomEntries.length > 0) {
+      const inlineCustomPaths = new Set(
+        inlineCustomEntries.map(({ customEntry }) => customEntry.path),
+      );
+      customGroup.entries = customEntries.filter((entry) => !inlineCustomPaths.has(entry.path));
+      for (const { customEntry, targetEntry } of inlineCustomEntries) {
+        const blockItem = inlineBlocksWithSource.find(({ block }) =>
+          block.files.some((file) => file.path === targetEntry.path),
+        );
+        if (!blockItem) {
+          errors.push(`${customEntry.path}: 未找到内联目标文档 ${targetEntry.path}`);
+          continue;
         }
+        const targetIndex = blockItem.block.files.findIndex(
+          (file) => file.path === targetEntry.path,
+        );
+        const raw = fs.readFileSync(customEntry.absPath, 'utf8').trim();
+        const parsed = parseFrontmatter(raw);
+        blockItem.block.files.splice(targetIndex + 1, 0, {
+          path: customEntry.path,
+          absPath: customEntry.absPath,
+          content: parsed ? renderInlineMeta(parsed, customEntry.path) : raw,
+        });
+        inlinePaths.set(customEntry.path, source.name);
       }
     }
-    if (entry.kind === 'record') {
-      if (!entry.updated) errors.push(`${entry.path}: 记录文档必须提供 updated（更新时间）`);
-      if (!entry.verify) errors.push(`${entry.path}: 记录文档必须提供 verify（核验命令）`);
+    if (nonInlineCount > 0) customBindings.push({ source: source.name, target: targetName });
+  }
+  for (let i = groups.length - 1; i >= 0; i -= 1) {
+    if (groups[i].entries.length === 0) groups.splice(i, 1);
+  }
+
+  const aliasToIds = new Map();
+  for (const entry of ruleEntries) {
+    for (const token of [entry.id, entry.name].filter(Boolean)) {
+      const ids = aliasToIds.get(token) ?? new Set();
+      ids.add(entry.id);
+      aliasToIds.set(token, ids);
+    }
+  }
+  for (const [token, ids] of aliasToIds) {
+    if (ids.size > 1) {
+      errors.push(`规则引用别名冲突：${token} 同时指向 ${[...ids].sort().join('、')}`);
+    }
+  }
+  const resolveRelatedIds = (token, seen = new Set()) => {
+    const direct = aliasToIds.get(token);
+    if (direct) return direct;
+    if (seen.has(token)) return new Set();
+    const nextSeen = new Set(seen);
+    nextSeen.add(token);
+    const ids = new Set();
+    for (const alias of collectAliasSelectors(token, aliases)) {
+      for (const matched of resolveSelectorEntries({
+        rootAbs,
+        raw: alias,
+        entries: ruleEntries,
+        errors: [],
+        label: 'relatedRules',
+        aliases,
+      })) {
+        ids.add(matched.id);
+      }
+      if (ids.size === 0) {
+        for (const id of resolveRelatedIds(alias, nextSeen)) ids.add(id);
+      }
+    }
+    return ids;
+  };
+  for (const entry of auxiliaryEntries) {
+    const resolved = [];
+    for (const raw of entry.relatedRules ?? []) {
+      const ids = resolveRelatedIds(raw);
+      if (ids.size === 0) {
+        errors.push(`${entry.path}: relatedRules 指向不存在的规则：${raw}`);
+        continue;
+      }
+      for (const ruleId of ids) {
+        if (!resolved.includes(ruleId)) resolved.push(ruleId);
+      }
+    }
+    entry.relatedRules = resolved;
+    if (resolved.length === 0) {
+      errors.push(`${entry.path}: 非规则文档必须提供 relatedRules（至少关联一条规则）`);
     }
   }
 
@@ -1114,6 +1453,7 @@ export function collectRuleSources(root, rawConfig, options = {}) {
     inlinePaths,
     errors,
     auxiliaryEntries,
+    aliases,
   });
   return {
     config,
@@ -1155,7 +1495,6 @@ export function validateRules(root) {
 
 const AGENTS_NOTE =
   '> 生成物：由 `uilo-agents-md build` 按 `uilo.config.*` 的 `rules` 配置生成，勿手改；修改规则文档或配置后重新运行 `uilo-agents-md build` 重建。';
-const KIND_LABELS = { reference: '参考', runbook: '手册', record: '记录' };
 
 const buildGateSection = (alwaysEntries) => {
   if (alwaysEntries.length === 0) return '';
@@ -1183,19 +1522,23 @@ const buildBindingLines = (bindings) =>
       `- 「${source}」↔「${target}」：同名 ID 必须成对读取；命中其中任一条时必须同时读取该 ID 在两组下的全部条目（无论位于必读门禁还是按需索引），缺少任一视为未执行该规则。`,
   );
 
-const addRelatedByRule = (byRule, group, ruleId) => {
+const addRelatedByRule = (byRule, group, ruleId, entry) => {
   let bySource = byRule.get(ruleId);
   if (!bySource) {
     bySource = new Map();
     byRule.set(ruleId, bySource);
   }
-  const key = `${group.kind}:${group.index}`;
+  const key = `${group.name}:${group.index}`;
   const item = bySource.get(key) ?? {
-    kind: group.kind,
+    name: group.name,
     index: group.index,
     count: 0,
+    docs: [],
   };
   item.count += 1;
+  if (entry && !item.docs.some((doc) => doc.path === entry.path)) {
+    item.docs.push({ name: entry.name || entry.id, id: entry.id, path: entry.path });
+  }
   bySource.set(key, item);
 };
 
@@ -1204,34 +1547,42 @@ const buildRelatedByRule = (auxiliaryGroups = []) => {
   for (const group of auxiliaryGroups) {
     for (const entry of group.entries) {
       for (const ruleId of entry.relatedRules ?? []) {
-        addRelatedByRule(byRule, group, ruleId);
+        addRelatedByRule(byRule, group, ruleId, entry);
       }
     }
   }
   return byRule;
 };
 
+const buildRelatedLines = (related) => {
+  const lines = [];
+  for (const item of [...related.values()].sort((a, b) => a.index.localeCompare(b.index))) {
+    const label = item.name ?? '文档';
+    lines.push(`  - ↳ ${label}：\`${item.index}\`（相关 ${item.count} 项）`);
+    const docs = [...(item.docs ?? [])].sort((a, b) => a.path.localeCompare(b.path));
+    for (const doc of docs) lines.push(`  - ↳ 非规则文档：\`${doc.name}\` — \`${doc.path}\``);
+  }
+  return lines;
+};
+
+const buildGroupSection = (group, relatedByRule) => {
+  const lines = [`### ${group.name}`, ''];
+  if (group.desc) lines.push(group.desc, '');
+  lines.push(`> 基准目录：\`${group.baseDir}\``, '');
+  for (const entry of group.entries) {
+    const description = String(entry.description ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    lines.push(`- \`${entry.name || entry.id}\` — ${description} — \`${entry.id}\``);
+    const related = relatedByRule.get(entry.id);
+    if (related) lines.push(...buildRelatedLines(related));
+  }
+  return lines.join('\n');
+};
+
 const buildIndexSection = (groups, bindings = [], relatedByRule = new Map()) => {
   if (groups.length === 0) return '';
-  const sections = groups.map((group) => {
-    const lines = [`### ${group.name}`, ''];
-    if (group.desc) lines.push(group.desc, '');
-    lines.push(`> 基准目录：\`${group.baseDir}\``, '');
-    for (const entry of group.entries) {
-      const description = String(entry.description ?? '')
-        .replace(/\s+/g, ' ')
-        .trim();
-      lines.push(`- \`${entry.id}\` — ${description}`);
-      const related = relatedByRule.get(entry.id);
-      if (related) {
-        for (const item of [...related.values()].sort((a, b) => a.index.localeCompare(b.index))) {
-          const label = KIND_LABELS[item.kind] ?? '文档';
-          lines.push(`  - ↳ ${label}：\`${item.index}\`（相关 ${item.count} 项）`);
-        }
-      }
-    }
-    return lines.join('\n');
-  });
+  const sections = groups.map((group) => buildGroupSection(group, relatedByRule));
   const bindingBlock = bindings.length
     ? ['', '规则绑定（强制）：', ...buildBindingLines(bindings)]
     : [];
@@ -1246,32 +1597,21 @@ const buildIndexSection = (groups, bindings = [], relatedByRule = new Map()) => 
 
 export const composeAuxiliaryIndex = (group) => {
   const lines = [
-    `> 生成物：由 \`uilo-agents-md build\` 按 \`uilo.config.*\` 的 \`rules.sources\` 生成（kind: ${group.kind}），勿手改；修改源文档后重新运行 \`uilo-agents-md build\` 重建。`,
+    '> 生成物：由 `uilo-agents-md build` 按 `uilo.config.*` 的 `rules.sources` 生成，勿手改；修改源文档后重新运行 `uilo-agents-md build` 重建。',
     '',
     `# ${group.name}`,
     '',
-    `- 类型：${group.kind}（非规则，冲突时以规则与代码/测试为准）`,
     `- 触发说明：${group.desc ?? ''}`,
     `- 基准目录：\`${group.baseDir}\``,
     '',
     '## 文档',
     '',
-    ...group.entries.map((entry) => {
-      const lines = [
-        `- \`${entry.id}\` — ${String(entry.description ?? '')
+    ...group.entries.map(
+      (entry) =>
+        `- \`${entry.name || entry.id}\` — ${String(entry.description ?? '')
           .replace(/\s+/g, ' ')
-          .trim()} — \`${entry.path}\``,
-      ];
-      if (entry.relatedRules?.length) {
-        lines.push(`  - 关联规则：${entry.relatedRules.map((id) => `\`${id}\``).join('、')}`);
-      }
-      if (entry.questions?.length) lines.push(`  - 适用问题：${entry.questions.join('；')}`);
-      if (entry.keywords?.length) lines.push(`  - 关键词：${entry.keywords.join('、')}`);
-      if (entry.updated) lines.push(`  - 更新时间：${entry.updated}`);
-      if (entry.docSource) lines.push(`  - 来源：${entry.docSource}`);
-      if (entry.verify) lines.push(`  - 核验：${entry.verify}`);
-      return lines.join('\n');
-    }),
+          .trim()} — \`${entry.id}\` — \`${entry.path}\``,
+    ),
   ];
   return `${lines.join('\n')}\n`;
 };

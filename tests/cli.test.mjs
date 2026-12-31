@@ -14,12 +14,12 @@ const writeRule = async (root) => {
   const rule = (name, description, title) =>
     `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${title}\n`;
   await writeFile(
-    join(root, 'docs', 'agents', 'core', '规则体系.md'),
-    rule('core-rules', '开始任务前读取。', '规则体系'),
+    join(root, 'docs', 'agents', 'core', 'document-system.md'),
+    rule('core-rules', '开始任务前读取。', '文档体系'),
   );
   await writeFile(
-    join(root, 'docs', 'agents', 'core', '函数拆分规范.md'),
-    rule('core-function-split', '拆分函数时读取。', '函数拆分规范'),
+    join(root, 'docs', 'agents', 'core', 'function-split.md'),
+    rule('engineering-function-split', '拆分函数时读取。', '函数拆分规范'),
   );
 };
 

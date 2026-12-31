@@ -14,6 +14,6 @@
 - CLI 与配置分包：`uilo-agents-md` 命令只能在本包实现，禁止移回 `@uilo/config`。
 - 默认命令是构建（`build`）；`check` 不得抢占默认命令。
 - 新增构建或校验能力只读取配置与规则文件，不在本包内置项目规则正文。
-- `sources` 为文档源：默认 `kind: rule`；`kind: reference/runbook/record` 为非规则源（需 `desc` + `index`，禁止 `inline/custom`），默认配置内置共享 `docs/{reference,runbooks,records}` 与本机 `docs/*.local` 非规则源，生成索引路径自动排除出扫描；其文档必须有 `relatedRules`，生成独立按需索引并在匹配规则索引条目下生成聚合指针；不按 Skill 类型特判，不复制、不安装、不分发、不执行 Skill；绝对路径只写入本地 gitignored 生成物。
+- `sources` 为文档源：以是否声明 `index` 区分规则源与外置索引非规则源（`kind` 已移除；非规则源需 `desc` + `index`，禁止 `inline/custom`），默认配置内置共享 `docs/{reference,runbooks,records,archive}` 与本机 `docs/*.local` 非规则源，生成索引路径自动排除出扫描；其文档必须有 `relatedRules`，生成独立按需索引并在匹配规则索引条目下生成聚合指针；不按 Skill 类型特判，不复制、不安装、不分发、不执行 Skill；绝对路径只写入本地 gitignored 生成物。
 - 规则索引保持主入口，不生成前置文档总入口；`check --only agents` 校验非规则生成索引；`totalLimit` / `indexLimit` / 可选 `purity` 由构建与校验强制执行。
 - 不做 `rules.resident` / `rules.skills` 与旧 always 短 ID 的兼容；修改构建或校验行为必须同步本包测试与根仓 `pnpm test:rules`。

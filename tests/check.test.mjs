@@ -16,12 +16,12 @@ const writeRule = async (root) => {
   const rule = (name, description) =>
     `---\nname: ${name}\ndescription: ${description}\n---\n\n# 规则\n`;
   await writeFile(
-    join(root, 'docs', 'agents', 'core', '架构与仓库.md'),
-    rule('core-architecture', '改架构时读取。'),
+    join(root, 'docs', 'agents', 'core', 'architecture.md'),
+    rule('engineering-architecture', '改架构时读取。'),
   );
   await writeFile(
-    join(root, 'docs', 'agents', 'core', '函数拆分规范.md'),
-    rule('core-function-split', '拆分函数时读取。'),
+    join(root, 'docs', 'agents', 'core', 'function-split.md'),
+    rule('engineering-function-split', '拆分函数时读取。'),
   );
 };
 

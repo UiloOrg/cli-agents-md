@@ -1,6 +1,3 @@
-/** 文档源类型。 @en Document source kind. */
-export type RuleSourceKind = 'rule' | 'reference' | 'runbook' | 'record';
-
 /** frontmatter 解析出的元数据。 @en Metadata parsed from frontmatter. */
 export interface FrontmatterMeta {
   /** Agent Skills 规范 name。 @en Agent Skills name. */
@@ -11,20 +8,10 @@ export interface FrontmatterMeta {
   license?: string;
   /** 兼容性说明。 @en Compatibility note. */
   compatibility?: string;
-  /** 扩展元数据。 @en Extended metadata. */
-  metadata?: Record<string, unknown>;
-  /** 非规则文档关联的规则 ID 列表。 @en Related rule IDs for non-rule documents. */
-  relatedRules?: string | string[];
-  /** 非规则参考文档可回答的问题。 @en Questions a non-rule reference answers. */
-  questions?: string | string[];
-  /** 非规则参考文档关键词。 @en Keywords for non-rule references. */
-  keywords?: string | string[];
-  /** 非规则文档更新时间。 @en Non-rule document update date. */
-  updated?: string;
-  /** 记录文档状态来源。 @en Source of a record document. */
-  source?: string;
-  /** 记录文档核验命令。 @en Verification command for a record document. */
-  verify?: string;
+  /** 扩展元数据（仅字符串键值；relatedRules/updated/source/verify 放这里）。 @en Extended metadata (string values only; relatedRules/updated/source/verify live here). */
+  metadata?: Record<string, string>;
+  /** 允许使用的工具列表。 @en Allowed tools. */
+  'allowed-tools'?: string;
   /** 其他字段。 @en Other fields. */
   [key: string]: unknown;
 }
@@ -55,14 +42,8 @@ export interface RuleEntry {
   absPath: string;
   /** 所属 source 的 name。 @en Name of the owning source. */
   source: string;
-  /** 非规则文档类型；规则文档省略。 @en Non-rule document kind; omitted for rules. */
-  kind?: Exclude<RuleSourceKind, 'rule'>;
   /** 非规则文档关联的规则 ID。 @en Related rule IDs for non-rule documents. */
   relatedRules?: string[];
-  /** 非规则参考文档可回答的问题。 @en Questions for non-rule references. */
-  questions?: string[];
-  /** 非规则参考文档关键词。 @en Keywords for non-rule references. */
-  keywords?: string[];
   /** 非规则文档更新时间。 @en Update date for non-rule documents. */
   updated?: string;
   /** 记录文档来源。 @en Source for record documents. */
@@ -83,11 +64,13 @@ export interface RuleSource {
   exclude?: string | string[];
   /** 是否内联命中文件：`true` 全部内联，`string[]` 为 glob / 路径 / 文档 ID 选择器。 @en Inline matched files: `true` inlines all; `string[]` selects by glob, path or document ID. */
   inline?: boolean | string[];
+  /** 项目定制源：`true` 默认 target `公共规则`，或 `{ target }` 指定规则源；与 `inline` 互斥。 @en Custom source targeting a rule source; mutually exclusive with `inline`. */
+  custom?: boolean | { target?: string };
+  /** 自定义源统一关联的规则引用（规则 name 或 id）。 @en Default related rule references (rule name or id) for external-index documents. */
+  relatedRules?: string[];
   /** 是否允许缺失（默认源内置使用 true；显式源默认 false 且未匹配报错）。 @en Whether the source may match nothing (built-in defaults use true; explicit sources default false and fail when unmatched). */
   optional?: boolean;
-  /** 源类型；省略为 `rule`。非规则源不进入规则索引，需提供 `desc` 与 `index`。 @en Source kind; defaults to `rule`. Non-rule sources require `desc` and `index`. */
-  kind?: RuleSourceKind;
-  /** 非规则源生成的独立索引路径（仓库内 `.md` 相对路径；生成索引自动排除出扫描）。 @en Generated index path for non-rule sources (repo-relative `.md`); generated indexes are excluded from scanning. */
+  /** 外置索引源生成的独立索引路径（仓库内 `.md` 相对路径；声明 index 即外置索引非规则文档）。 @en Generated index path for non-rule sources (repo-relative `.md`); declaring index marks an external-index document. */
   index?: string;
 }
 
@@ -103,10 +86,12 @@ export interface NormalizedRuleSource {
   exclude: string[];
   /** 内联配置：布尔值或选择器列表。 @en Inline setting: boolean or selector list. */
   inline: boolean | string[];
+  /** 定制 target 名称（仅 custom 源）。 @en Custom target source name (custom sources only). */
+  customTarget?: string;
+  /** 自定义源统一关联的规则引用。 @en Default related rule references for external-index documents. */
+  relatedRules?: string[];
   /** 是否为默认可选源。 @en Whether this is an optional built-in source. */
   optional?: boolean;
-  /** 非规则源类型；规则源省略。 @en Non-rule source kind; omitted for rules. */
-  kind?: Exclude<RuleSourceKind, 'rule'>;
   /** 非规则源生成索引路径。 @en Generated index path for non-rule sources. */
   index?: string;
 }
@@ -127,6 +112,14 @@ export interface RulesConfigResult {
   indexLimit: number;
   /** 是否校验规则文档不含状态/记录性标记，默认 false。 @en Whether to reject record/status markers in rule documents, defaults to false. */
   purity: boolean;
+  /** 最小引导保护，默认 true。 @en Minimal bootstrap protection, defaults to true. */
+  minimalBootstrap?: boolean;
+  /** 当前规则语言声明。 @en Declared current rule locale. */
+  locale?: string | null;
+  /** 规范选择器到实际选择器的映射。 @en Canonical-to-actual selector aliases. */
+  selectorAliases?: Record<string, string[]>;
+  /** 规范路径到实际路径的映射。 @en Canonical-to-actual path aliases. */
+  pathAliases?: Record<string, string[]>;
   /** 配置加载或校验错误；成功为 null。 @en Config load or validation error; null on success. */
   error: string | null;
 }
@@ -161,8 +154,6 @@ export interface RuleSourceGroup {
   baseDir: string;
   /** 按 ID / 路径排序的文档条目。 @en Entries sorted by ID / path. */
   entries: RuleEntry[];
-  /** 非规则源类型；规则分组省略。 @en Non-rule group kind; omitted for rule groups. */
-  kind?: Exclude<RuleSourceKind, 'rule'>;
   /** 非规则源生成索引路径。 @en Generated index path for non-rule groups. */
   index?: string;
 }
@@ -270,8 +261,8 @@ export declare const DEFAULT_TOTAL_LIMIT: number;
 /** 默认规则索引条目上限（120）。 @en Default rule index entry limit (120). */
 export declare const DEFAULT_INDEX_LIMIT: number;
 
-/** 支持的文档源类型。 @en Supported document source kinds. */
-export declare const RULE_SOURCE_KINDS: readonly RuleSourceKind[];
+/** 兼容保留的文档源类型常量。 @en Retained compatibility document source kind constant. */
+export declare const RULE_SOURCE_KINDS: readonly ['rule', 'reference', 'runbook', 'record'];
 
 /** 默认规则纯度检查模式。 @en Default rule purity patterns. */
 export declare const DEFAULT_PURITY_PATTERNS: readonly [string, RegExp][];

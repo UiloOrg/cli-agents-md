@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -14,7 +15,14 @@ import {
 import { isMinimalAgentsBootstrap, runRulesCheck } from './rules-check.mjs';
 import { checkSubComponents } from './sub-components.mjs';
 
-export const CHECK_FACETS = ['rules', 'agents', 'components', 'i18n', 'sub-components'];
+export const CHECK_FACETS = [
+  'rules',
+  'agents',
+  'bootstrap',
+  'components',
+  'i18n',
+  'sub-components',
+];
 
 const UI_CATEGORIES = ['basic', 'form', 'feedback', 'layout', 'navigation', 'overlay', 'data'];
 const FALLBACK_MESSAGES = {
@@ -180,6 +188,39 @@ const checkAgentsFacet = ({ root, options, translate }) => {
   return { diagnostics };
 };
 
+const checkBootstrapFacet = ({ root }) => {
+  const diagnostics = [];
+  const config = readRulesConfig(root);
+  if (config.error) {
+    diagnostics.push(createDiagnostic('bootstrap/config', 'error', config.error));
+    return diagnostics;
+  }
+  if (config.minimalBootstrap === false) return { diagnostics };
+  for (const file of ruleOutputFiles(config)) {
+    let staged;
+    try {
+      staged = execFileSync('git', ['show', `:${file}`], {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+    } catch {
+      continue;
+    }
+    if (!isMinimalAgentsBootstrap(staged)) {
+      diagnostics.push(
+        createDiagnostic(
+          'bootstrap/staged',
+          'error',
+          `${file} 暂存内容必须保持最小引导模板，不能提交构建生成的完整规则内容`,
+          { path: file },
+        ),
+      );
+    }
+  }
+  return { diagnostics };
+};
+
 const checkComponentDir = (target, diagnostics) => {
   for (const required of ['AGENTS.md', 'tests']) {
     if (!exists(path.join(target.dir, required))) {
@@ -273,6 +314,7 @@ const checkSubComponentsFacet = ({ root }) => {
 const FACET_RUNNERS = {
   rules: checkRulesFacet,
   agents: checkAgentsFacet,
+  bootstrap: checkBootstrapFacet,
   components: checkComponentsFacet,
   i18n: checkI18nFacet,
   'sub-components': checkSubComponentsFacet,

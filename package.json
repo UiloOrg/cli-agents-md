@@ -62,7 +62,7 @@
     "access": "public"
   },
   "simple-git-hooks": {
-    "pre-commit": "pnpm exec lint-staged && node -e \"const {execFileSync}=require('node:child_process');const s=execFileSync('git',['show',':AGENTS.md'],{encoding:'utf8'});if(!s.includes('[BOOTSTRAP.md]'))process.exit(1)\"",
+    "pre-commit": "pnpm exec lint-staged && pnpm exec uilo-agents-md check --only bootstrap",
     "pre-push": "pnpm run ci"
   },
   "dependencies": {

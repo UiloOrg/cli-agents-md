@@ -32,8 +32,17 @@ const write = (root, rel, content) => {
 
 const front = ({ name, description, ...extra }, body = '# 文档\n') => {
   const lines = ['---', `name: ${name}`, `description: ${description}`];
+  const metadata = {};
   for (const [key, value] of Object.entries(extra)) {
-    lines.push(`${key}: ${Array.isArray(value) ? `[${value.join(', ')}]` : value}`);
+    if (['relatedRules', 'updated', 'source', 'verify'].includes(key)) {
+      metadata[key] = Array.isArray(value) ? value.join(', ') : value;
+    } else if (!['questions', 'keywords'].includes(key)) {
+      lines.push(`${key}: ${Array.isArray(value) ? `[${value.join(', ')}]` : value}`);
+    }
+  }
+  if (Object.keys(metadata).length > 0) {
+    lines.push('metadata:');
+    for (const [key, value] of Object.entries(metadata)) lines.push(`  ${key}: "${value}"`);
   }
   return `${lines.join('\n')}\n---\n\n${body}`;
 };
@@ -47,21 +56,18 @@ const nonRuleSources = [
     name: '项目参考',
     desc: '核对接口与当前实现时使用（非规则）',
     glob: 'docs/reference/**/*.md',
-    kind: 'reference',
     index: '.kilo/generated/reference-index.md',
   },
   {
     name: '操作手册',
     desc: '执行发布流程时使用（非规则）',
     glob: 'docs/runbooks/**/*.md',
-    kind: 'runbook',
     index: '.kilo/generated/runbook-index.md',
   },
   {
     name: '项目记录',
     desc: '仅查看进度、缺口与状态时使用（非规则）',
     glob: 'docs/records/**/*.md',
-    kind: 'record',
     index: '.kilo/generated/records-index.md',
   },
 ];
@@ -130,21 +136,18 @@ test('非规则源配置：kind/desc/index 校验与 inline/custom 互斥', (t) 
       {
         name: '缺说明',
         glob: 'docs/reference/**/*.md',
-        kind: 'reference',
         index: '.kilo/generated/r.md',
       },
       { name: '缺索引', glob: 'docs/reference/**/*.md', kind: 'reference', desc: '说明' },
       {
         name: '非法索引',
         glob: 'docs/reference/**/*.md',
-        kind: 'reference',
         desc: '说明',
         index: '../x.md',
       },
       {
         name: 'inline 非规则',
         glob: 'docs/reference/**/*.md',
-        kind: 'reference',
         desc: '说明',
         index: '.kilo/generated/r.md',
         inline: true,
@@ -152,7 +155,6 @@ test('非规则源配置：kind/desc/index 校验与 inline/custom 互斥', (t) 
       {
         name: 'custom 非规则',
         glob: 'docs/reference/**/*.md',
-        kind: 'reference',
         desc: '说明',
         index: '.kilo/generated/r.md',
         custom: true,
@@ -160,12 +162,12 @@ test('非规则源配置：kind/desc/index 校验与 inline/custom 互斥', (t) 
     ],
   });
   const { error } = readRulesConfig(root);
-  assert.match(error, /kind 只支持/);
-  assert.match(error, /非规则源必须提供触发说明/);
-  assert.match(error, /非规则源必须提供生成索引路径/);
+  assert.match(error, /kind 已移除/);
+  assert.match(error, /外置索引文档源必须提供触发说明/);
+  assert.match(error, /外置索引文档源必须提供生成索引路径/);
   assert.match(error, /index 必须是仓库内 \.md 相对路径/);
-  assert.match(error, /inline 仅规则源可用/);
-  assert.match(error, /custom 仅规则源可用/);
+  assert.match(error, /inline 仅内嵌索引规则源可用/);
+  assert.match(error, /custom 仅内嵌索引规则源可用/);
 });
 
 test('非规则源拆出规则索引，只生成一行入口和独立索引文件', (t) => {
@@ -184,11 +186,11 @@ test('非规则源拆出规则索引，只生成一行入口和独立索引文�
     ['core/a'],
   );
   assert.deepEqual(
-    scan.auxiliaryGroups.map((group) => [group.kind, group.name, group.entries.map((e) => e.id)]),
+    scan.auxiliaryGroups.map((group) => [group.name, group.entries.map((e) => e.id)]),
     [
-      ['reference', '项目参考', ['api-current']],
-      ['runbook', '操作手册', ['release']],
-      ['record', '项目记录', ['status']],
+      ['项目参考', ['api-current']],
+      ['操作手册', ['release']],
+      ['项目记录', ['status']],
     ],
   );
 
@@ -196,15 +198,15 @@ test('非规则源拆出规则索引，只生成一行入口和独立索引文�
   assert.match(agents, /规则 A：必须遵守 A/);
   assert.doesNotMatch(agents, /## 非规则文档入口/);
   // 关联指针挂在规则条目下，不单独抢规则索引层级
-  assert.match(agents, /- `core\/a` — 规则 A：必须遵守 A/);
-  assert.match(agents, / {2}- ↳ 参考：`\.kilo\/generated\/reference-index\.md`（相关 1 项）/);
-  assert.match(agents, / {2}- ↳ 手册：`\.kilo\/generated\/runbook-index\.md`（相关 1 项）/);
-  assert.match(agents, / {2}- ↳ 记录：`\.kilo\/generated\/records-index\.md`（相关 1 项）/);
-  assert.doesNotMatch(agents, /ref-api/);
-  assert.doesNotMatch(agents, /docs\/reference\/api-current\.md/);
+  assert.match(agents, /- `rule-a` — 规则 A：必须遵守 A — `core\/a`/);
+  assert.match(agents, / {2}- ↳ 项目参考：`\.kilo\/generated\/reference-index\.md`（相关 1 项）/);
+  assert.match(agents, / {2}- ↳ 非规则文档：`ref-api` — `docs\/reference\/api-current\.md`/);
+  assert.match(agents, / {2}- ↳ 操作手册：`\.kilo\/generated\/runbook-index\.md`（相关 1 项）/);
+  assert.match(agents, / {2}- ↳ 项目记录：`\.kilo\/generated\/records-index\.md`（相关 1 项）/);
+  assert.match(agents, /↳ 非规则文档：`ref-api`/);
   assert.doesNotMatch(agents, /核对 API 当前字段时使用/);
   assert.doesNotMatch(agents, /已完成 3 项/);
-  assert.doesNotMatch(agents, /## 按需索引[\s\S]*ref-api/);
+  assert.match(agents, /## 按需索引[\s\S]*ref-api/);
 
   const changes = buildRuleDocuments(root, [], config);
   assert.deepEqual(
@@ -217,22 +219,22 @@ test('非规则源拆出规则索引，只生成一行入口和独立索引文�
     ].sort(),
   );
   const refIndex = fs.readFileSync(path.join(root, '.kilo/generated/reference-index.md'), 'utf8');
-  assert.match(refIndex, /kind: reference/);
+  assert.match(refIndex, /# 项目参考/);
   assert.match(refIndex, /api-current/);
   assert.match(refIndex, /docs\/reference\/api-current\.md/);
-  assert.match(refIndex, /核对 API 当前字段时使用/);
-  assert.match(refIndex, /关联规则：`core\/a`/);
-  assert.match(refIndex, /适用问题：API 当前字段是什么；API 默认超时是多少/);
-  assert.match(refIndex, /关键词：API、timeout/);
-  assert.match(refIndex, /更新时间：2026-12-29/);
+  assert.match(
+    refIndex,
+    /`ref-api` — 核对 API 当前字段时使用 — `api-current` — `docs\/reference\/api-current\.md`/,
+  );
+  assert.match(refIndex, /基准目录：`/);
   assert.doesNotMatch(refIndex, /rule-a|规则 A：必须遵守/);
   const recordIndex = fs.readFileSync(path.join(root, '.kilo/generated/records-index.md'), 'utf8');
-  assert.match(recordIndex, /`status` — 查看发布进度时使用/);
-  assert.match(recordIndex, /kind: record/);
-  assert.match(recordIndex, /关联规则：`core\/a`/);
-  assert.match(recordIndex, /更新时间：2026-12-29/);
-  assert.match(recordIndex, /来源：scripts\/release-gate\.mjs/);
-  assert.match(recordIndex, /核验：node scripts\/release-gate\.mjs --check/);
+  assert.match(
+    recordIndex,
+    /`rec-status` — 查看发布进度时使用 — `status` — `docs\/records\/status\.md`/,
+  );
+  assert.match(recordIndex, /# 项目记录/);
+  assert.match(recordIndex, /基准目录：`/);
 
   const agentsAfter = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
   assert.equal(agentsAfter, agents);
@@ -298,7 +300,6 @@ test('非规则源可选缺失：不生成入口与索引且不报错', (t) => {
         name: '项目参考',
         desc: '参考时读',
         glob: 'docs/reference/**/*.md',
-        kind: 'reference',
         index: '.kilo/generated/reference-index.md',
         optional: true,
       },
@@ -314,7 +315,7 @@ test('非规则源可选缺失：不生成入口与索引且不报错', (t) => {
   assert.ok(!fs.existsSync(path.join(root, '.kilo/generated/reference-index.md')));
 });
 
-test('参考/记录文档数量不增加 AGENTS.md 大小与规则索引条目', (t) => {
+test('参考/记录文档数量不增加规则索引条目，AGENTS 关联对应非规则文档', (t) => {
   const root = makeRoot(t);
   write(root, 'docs/agents/core/a.md', front({ name: 'rule-a', description: '规则 A' }));
   write(
@@ -329,14 +330,12 @@ test('参考/记录文档数量不增加 AGENTS.md 大小与规则索引条目',
         name: '项目参考',
         desc: '核对接口时读（非规则）',
         glob: 'docs/reference/**/*.md',
-        kind: 'reference',
         index: '.kilo/generated/reference-index.md',
       },
     ],
   });
   const beforeConfig = readRulesConfig(root);
   const beforeScan = collectRuleSources(root, beforeConfig, { useCache: false });
-  const beforeAgents = composeAgents(root, beforeScan.entries, beforeConfig);
   const beforeEntries = ruleIndexEntryCount(beforeScan);
 
   for (let i = 2; i <= 30; i += 1) {
@@ -351,17 +350,16 @@ test('参考/记录文档数量不增加 AGENTS.md 大小与规则索引条目',
   const afterScan = collectRuleSources(root, afterConfig, { useCache: false });
   const afterAgents = composeAgents(root, afterScan.entries, afterConfig);
   assert.equal(ruleIndexEntryCount(afterScan), beforeEntries);
-  // 关联指针只按规则聚合计数，不随文档数线性展开；AGENTS.md 不包含逐篇文档信息
-  assert.ok(Buffer.byteLength(afterAgents, 'utf8') - Buffer.byteLength(beforeAgents, 'utf8') <= 16);
-  assert.match(afterAgents, /↳ 参考：`\.kilo\/generated\/reference-index\.md`（相关 30 项）/);
-  assert.doesNotMatch(afterAgents, /ref-001|ref-030|docs\/reference/);
+  assert.match(afterAgents, /↳ 项目参考：`\.kilo\/generated\/reference-index\.md`（相关 30 项）/);
+  assert.match(afterAgents, /ref-001/);
+  assert.match(afterAgents, /ref-030/);
   buildRuleDocuments(root, [], afterConfig);
   const indexText = fs.readFileSync(path.join(root, '.kilo/generated/reference-index.md'), 'utf8');
   assert.match(indexText, /ref-001/);
   assert.match(indexText, /ref-030/);
 });
 
-test('关联元数据校验：缺少 relatedRules、未知规则 ID、记录缺少 updated/verify 均失败', (t) => {
+test('关联元数据校验：缺少 relatedRules、未知规则 ID 与顶层扩展字段均失败', (t) => {
   const root = makeRoot(t);
   write(root, 'docs/agents/core/a.md', front({ name: 'rule-a', description: '规则 A' }));
   write(root, 'docs/reference/orphan.md', front({ name: 'ref-orphan', description: '无关联参考' }));
@@ -382,23 +380,19 @@ test('关联元数据校验：缺少 relatedRules、未知规则 ID、记录缺�
         name: '项目参考',
         desc: '看参考',
         glob: 'docs/reference/**/*.md',
-        kind: 'reference',
         index: '.kilo/generated/reference-index.md',
       },
       {
         name: '项目记录',
         desc: '看记录',
         glob: 'docs/records/**/*.md',
-        kind: 'record',
         index: '.kilo/generated/records-index.md',
       },
     ],
   });
   const errors = validateRules(root).errors.join('\n');
   assert.match(errors, /orphan\.md: 非规则文档必须提供 relatedRules/);
-  assert.match(errors, /bad-rel\.md: relatedRules 指向不存在的规则 ID：core\/missing/);
-  assert.match(errors, /bad-record\.md: 记录文档必须提供 updated/);
-  assert.match(errors, /bad-record\.md: 记录文档必须提供 verify/);
+  assert.match(errors, /bad-rel\.md: relatedRules 指向不存在的规则：core\/missing/);
 });
 
 test('always 与非规则源、custom 目标非规则源、总数/索引数/纯度限制均校验', (t) => {
@@ -530,24 +524,24 @@ test('默认源内置共享与本机非规则源，生成索引不被扫描且�
   const first = collectRuleSources(root, config, { useCache: false });
   assert.deepEqual(first.errors, []);
   assert.deepEqual(
-    first.auxiliaryGroups.map((group) => [group.kind, group.name, group.index]),
+    first.auxiliaryGroups.map((group) => [group.name, group.index]),
     [
-      ['reference', '项目参考', 'docs/reference/index.md'],
-      ['runbook', '操作手册', 'docs/runbooks/index.md'],
-      ['record', '项目记录', 'docs/records/index.md'],
-      ['reference', '本地参考', 'docs/reference.local/index.md'],
-      ['runbook', '本地手册', 'docs/runbooks.local/index.md'],
-      ['record', '本地记录', 'docs/records.local/index.md'],
+      ['项目参考', 'docs/reference/index.md'],
+      ['操作手册', 'docs/runbooks/index.md'],
+      ['项目记录', 'docs/records/index.md'],
+      ['本地参考', 'docs/reference.local/index.md'],
+      ['本地手册', 'docs/runbooks.local/index.md'],
+      ['本地记录', 'docs/records.local/index.md'],
     ],
   );
   assert.equal(first.auxiliaryEntries.length, 6);
   const agents = composeAgents(root, first.entries, config);
-  assert.match(agents, /↳ 参考：`docs\/reference\/index\.md`（相关 1 项）/);
-  assert.match(agents, /↳ 手册：`docs\/runbooks\/index\.md`（相关 1 项）/);
-  assert.match(agents, /↳ 记录：`docs\/records\/index\.md`（相关 1 项）/);
-  assert.match(agents, /↳ 参考：`docs\/reference\.local\/index\.md`（相关 1 项）/);
-  assert.match(agents, /↳ 手册：`docs\/runbooks\.local\/index\.md`（相关 1 项）/);
-  assert.match(agents, /↳ 记录：`docs\/records\.local\/index\.md`（相关 1 项）/);
+  assert.match(agents, /↳ 项目参考：`docs\/reference\/index\.md`（相关 1 项）/);
+  assert.match(agents, /↳ 操作手册：`docs\/runbooks\/index\.md`（相关 1 项）/);
+  assert.match(agents, /↳ 项目记录：`docs\/records\/index\.md`（相关 1 项）/);
+  assert.match(agents, /↳ 本地参考：`docs\/reference\.local\/index\.md`（相关 1 项）/);
+  assert.match(agents, /↳ 本地手册：`docs\/runbooks\.local\/index\.md`（相关 1 项）/);
+  assert.match(agents, /↳ 本地记录：`docs\/records\.local\/index\.md`（相关 1 项）/);
 
   const built = buildRuleDocuments(root, [], config);
   assert.deepEqual(

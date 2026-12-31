@@ -38,7 +38,7 @@ const writeKitComponent = async (root, options) => {
 
 const writeSpec = async (root, rows) => {
   await write(
-    join(root, 'docs/agents/frontend/复合组件透传规范.md'),
+    join(root, 'docs/agents/frontend/subcomponent-passthrough.md'),
     `| 外层组件 | 直接内部组件 | 状态 |\n| --- | --- | --- |\n${rows.join('\n')}\n`,
   );
 };
@@ -106,7 +106,7 @@ test('合并公开与定制规范适用范围表', async () => {
     await writeInner(root);
     await writeOuter(root);
     await write(
-      join(root, 'docs/agents.custom/frontend/复合组件透传规范.md'),
+      join(root, 'docs/agents.custom/frontend/subcomponent-passthrough.md'),
       '| 外层组件 | 直接内部组件 | 状态 |\n| --- | --- | --- |\n| `UOuter` | `UInner` | 已实现 |\n',
     );
     assert.deepEqual(run(root), []);

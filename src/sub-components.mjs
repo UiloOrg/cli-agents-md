@@ -3,8 +3,8 @@ import { join, relative } from 'node:path';
 
 const KIT_PACKAGES = 'packages/kit/packages';
 const SPEC_FILES = [
-  'docs/agents.custom/frontend/复合组件透传规范.md',
-  'docs/agents/frontend/复合组件透传规范.md',
+  'docs/agents.custom/frontend/subcomponent-passthrough.md',
+  'docs/agents/frontend/subcomponent-passthrough.md',
 ];
 
 /** 重复实例或装饰元素不适用单实例透传；key 为「外层组件|内部组件」。 */

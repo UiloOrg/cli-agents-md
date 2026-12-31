@@ -16,7 +16,7 @@ import {
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cli = path.join(here, '..', 'src', 'cli.mjs');
-const CORE_RULE = 'core/规则体系';
+const CORE_RULE = 'core/document-system';
 const RELEASE_RULE = 'release/发布规则';
 const CONFIG_FILE = 'uilo.config.json';
 
@@ -44,8 +44,8 @@ const makeProject = () => {
   );
   write(
     root,
-    'docs/agents/core/规则体系.md',
-    rule({ name: '"rule-core"', description: '"开始需求时读取"' }, '# 规则体系\n\n先读规则。\n'),
+    'docs/agents/core/document-system.md',
+    rule({ name: '"rule-core"', description: '"开始需求时读取"' }, '# 文档体系\n\n先读规则。\n'),
   );
   write(
     root,
@@ -138,7 +138,12 @@ test('validateRules 发现缺失、非法 name、重复；未挂载的 always �
     write(
       root,
       'docs/agents/core/坏规则.md',
-      '---\nname: Bad_Name\ndescription: "测试"\n---\n\n# 坏规则\n',
+      '---\nname: Bad Name\ndescription: "测试"\n---\n\n# 坏规则\n',
+    );
+    write(
+      root,
+      'docs/agents/core/中文规则.md',
+      '---\nname: 中文规则名\ndescription: "合法本地化名称"\n---\n\n# 中文规则\n',
     );
     write(
       root,
@@ -148,7 +153,8 @@ test('validateRules 发现缺失、非法 name、重复；未挂载的 always �
     write(root, 'docs/agents/core/无头.md', '# 无头\n');
     write(root, CONFIG_FILE, JSON.stringify({ rules: { always: ['missing/规则'] } }));
     const { errors } = validateRules(root);
-    assert.ok(errors.some((error) => error.includes('name 必须是小写 kebab-case')));
+    assert.ok(errors.some((error) => error.includes('name 必须是')));
+    assert.ok(!errors.some((error) => error.includes('中文规则.md')));
     assert.ok(errors.some((error) => error.includes('name 重复')));
     assert.ok(errors.some((error) => error.includes('缺少 frontmatter')));
     assert.ok(!errors.some((error) => error.includes('always 规则不存在')));
@@ -172,10 +178,10 @@ test('索引含必读门禁与分组按需', () => {
     assert.match(agents, /# 必读门禁（强制，先于一切操作）/);
     assert.match(agents, /违反视为任务未完成/);
     assert.match(agents, /`[^`]*docs\/agents\/release\/发布规则\.md` — 启动必读全文。/);
-    assert.doesNotMatch(agents, /core\/规则体系\.md` — 启动必读全文/);
+    assert.doesNotMatch(agents, /core\/document-system\.md` — 启动必读全文/);
     assert.ok(agents.indexOf('# 必读门禁') < agents.indexOf('## 按需索引'));
-    assert.match(agents, /### 公共规则[\s\S]*- `core\/规则体系` — 开始需求时读取/);
-    assert.match(agents, /### 项目规则[\s\S]*- `项目规则` — 项目特定规则/);
+    assert.match(agents, /### 公共规则[\s\S]*- `[^`]+` — 开始需求时读取 — `core\/document-system`/);
+    assert.match(agents, /### 项目规则[\s\S]*- `[^`]+` — 项目特定规则 — `项目规则`/);
     assert.doesNotMatch(agents, /### 公共规则[\s\S]*release\/发布规则/);
     assert.doesNotMatch(agents, /### 按需/);
     assert.doesNotMatch(agents, /### 必读/);
@@ -210,7 +216,7 @@ test('缓存只解析变化文件', () => {
     assert.equal(first.stats.parsedFiles, 3);
     const second = collectRules(root, { stateDir });
     assert.equal(second.stats.parsedFiles, 0);
-    fs.appendFileSync(path.join(root, 'docs/agents/core/规则体系.md'), '\n更新\n');
+    fs.appendFileSync(path.join(root, 'docs/agents/core/document-system.md'), '\n更新\n');
     const third = collectRules(root, { stateDir });
     assert.equal(third.stats.parsedFiles, 1);
   } finally {
@@ -222,7 +228,7 @@ test('CLI：build 与 check --only 读写分离', () => {
   const root = makeProject();
   write(
     root,
-    'docs/agents/core/函数拆分规范.md',
+    'docs/agents/engineering/function-split.md',
     rule({ name: '"rule-split"', description: '"拆分函数时读取"' }, '# 函数拆分规范\n'),
   );
   const run = makeRunner(root);

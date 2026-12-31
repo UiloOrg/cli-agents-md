@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -11,7 +12,11 @@ import {
   ruleBodyLimitError,
   ruleOutputFiles,
 } from './index.mjs';
-import { isMinimalAgentsBootstrap } from './rules-check.mjs';
+import {
+  checkRuleMountRegistrations,
+  checkWorkspaceRuleCoverage,
+  isMinimalAgentsBootstrap,
+} from './rules-check.mjs';
 
 export const discoverRuleRoots = (root, { maxDepth = 6 } = {}) => {
   const found = [];
@@ -40,49 +45,6 @@ const readJson = (file) => {
     return JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch {
     return null;
-  }
-};
-
-const declaredPaths = (repo) => {
-  const file = path.join(repo, '.gitmodules');
-  if (!fs.existsSync(file)) return new Set();
-  return new Set(
-    [...fs.readFileSync(file, 'utf8').matchAll(/^\s*path\s*=\s*(.+)$/gm)].map((m) => m[1].trim()),
-  );
-};
-
-const checkStandaloneMounts = (repo, rel, fail) => {
-  const declared = declaredPaths(repo);
-  const publicDir = path.join(repo, 'docs', 'agents');
-  for (const entry of fs.readdirSync(publicDir, { withFileTypes: true })) {
-    if (entry.name === 'AGENTS.md') continue;
-    const abs = path.join(publicDir, entry.name);
-    let stat;
-    try {
-      stat = fs.statSync(abs);
-    } catch {
-      continue;
-    }
-    if (!stat.isDirectory()) continue;
-    const posix = `docs/agents/${entry.name}`;
-    if (!declared.has(posix)) fail(`${rel}/${posix} 未在 .gitmodules 注册为规则 submodule`);
-  }
-  const customDir = path.join(repo, 'docs', 'agents.custom');
-  if (!fs.existsSync(customDir)) return;
-  if (declared.has('docs/agents.custom')) return;
-  for (const entry of fs.readdirSync(customDir, { withFileTypes: true })) {
-    if (entry.name === 'AGENTS.md') continue;
-    const abs = path.join(customDir, entry.name);
-    let stat;
-    try {
-      stat = fs.statSync(abs);
-    } catch {
-      continue;
-    }
-    if (!stat.isDirectory()) continue;
-    if (fs.lstatSync(abs).isSymbolicLink()) continue;
-    const posix = `docs/agents.custom/${entry.name}`;
-    if (!declared.has(posix)) fail(`${rel}/${posix} 未在 .gitmodules 注册为定制规则 submodule`);
   }
 };
 
@@ -116,6 +78,40 @@ const checkPackage = (repo, rel, fail, warn) => {
   }
 };
 
+const runGit = (repo, args) =>
+  spawnSync('git', args, { cwd: repo, encoding: 'utf8', timeout: 15000 });
+
+const readMinimalBootstrapWorktreeState = (repo, file) => {
+  const top = runGit(repo, ['rev-parse', '--show-toplevel']);
+  if (top.status !== 0) return null;
+  const repoReal = fs.realpathSync(repo);
+  const topReal = fs.realpathSync(top.stdout.trim());
+  if (repoReal !== topReal) return null;
+  const listed = runGit(repo, ['ls-files', '-v', '--', file]);
+  if (listed.status !== 0) return null;
+  const line = listed.stdout.split(/\r?\n/).find((item) => item.trim());
+  if (!line) return null;
+  const indexed = runGit(repo, ['show', `:${file}`]);
+  if (indexed.status !== 0 || !isMinimalAgentsBootstrap(indexed.stdout)) return null;
+  return { skipWorktree: /^S\s/.test(line) };
+};
+
+const syncMinimalBootstrapWorktree = ({ repo, rel, file, config, options, fail }) => {
+  if (options.mode === 'check' || options.dryRun) return;
+  const state = readMinimalBootstrapWorktreeState(repo, file);
+  if (!state) return;
+  const enabled = config.minimalBootstrap !== false;
+  if (enabled && state.skipWorktree) return;
+  if (!enabled && !state.skipWorktree) return;
+  const action = enabled ? '--skip-worktree' : '--no-skip-worktree';
+  const result = runGit(repo, ['update-index', action, '--', file]);
+  if (result.status !== 0) {
+    const relFile = rel === '.' ? file : `${rel}/${file}`;
+    const detail = (result.stderr || result.stdout || '').trim();
+    fail(`${relFile} 无法执行 git update-index ${action}${detail ? `：${detail}` : ''}`);
+  }
+};
+
 const syncAgentsFile = ({ repo, rel, rules, config, inlineBlocks, auxiliaryGroups, ctx }) => {
   const { options, fail, actions, fixes } = ctx;
   const limitError = ruleBodyLimitError(repo, rules, config, inlineBlocks);
@@ -123,11 +119,16 @@ const syncAgentsFile = ({ repo, rel, rules, config, inlineBlocks, auxiliaryGroup
     fail(rel === '.' ? limitError : `${rel}: ${limitError}`);
     return;
   }
+  const outputFiles = ruleOutputFiles(config);
+  for (const file of outputFiles) {
+    syncMinimalBootstrapWorktree({ repo, rel, file, config, options, fail });
+  }
   const expected = composeAgents(repo, rules, config);
-  for (const file of ruleOutputFiles(config)) {
+  for (const file of outputFiles) {
     const target = path.join(repo, file);
     const actual = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
-    if (actual === expected || isMinimalAgentsBootstrap(actual)) continue;
+    if (actual === expected) continue;
+    if (options.mode === 'check' && isMinimalAgentsBootstrap(actual)) continue;
     const relFile = rel === '.' ? file : `${rel}/${file}`;
     if (options.mode === 'check') {
       fail(`${relFile} ${actual ? '产物与规则源不一致' : '缺少产物（运行 uilo-agents-md build）'}`);
@@ -181,7 +182,7 @@ const syncAgentsFile = ({ repo, rel, rules, config, inlineBlocks, auxiliaryGroup
 const PROJECT_TEMPLATE_PATTERNS = [
   /^-\s*(?:本包不依赖父仓|构建与校验：|全量门禁：|文档：|依赖从 .*(?:npm\.pkg\.github\.com|localhost:4873)|GitHub 操作现取|测试放 `tests\/`，使用 Vitest Browser Mode)/m,
   /^-\s*`docs\/agents\/(?:core|testing|frontend|security|identity|release|desktop|api)\/[^`]+`(?:（必读[^）]*）)?$/m,
-  /^-\s*`docs\/agents\/core\/规则体系\.md`/m,
+  /^-\s*`docs\/agents\/core\/document-system\.md`/m,
 ];
 
 const checkProjectDiffOnly = (repo, rel, fail) => {
@@ -201,8 +202,10 @@ const loadRepoSettings = ({ repo, rel, ctx }) => {
   const { fail, warn } = ctx;
   if (rel !== '.' && ctx.validate) {
     checkPackage(repo, rel, fail, warn);
-    checkStandaloneMounts(repo, rel, fail);
     checkProjectDiffOnly(repo, rel, fail);
+  }
+  if (ctx.validate) {
+    for (const message of checkRuleMountRegistrations(repo, rel)) fail(message);
   }
   const config = readRulesConfig(repo);
   if (config.error) {
@@ -215,7 +218,8 @@ const loadRepoSettings = ({ repo, rel, ctx }) => {
     return null;
   }
   const { entries: rules, inlineBlocks, auxiliaryGroups } = scan;
-  if (rules.length === 0) {
+  if (rules.length === 0 && inlineBlocks.length === 0) {
+    if (rel !== '.') return null;
     fail(`${rel} 未解析到规则（检查 docs/agents 挂载）`);
     return null;
   }
@@ -266,5 +270,14 @@ export function runAgents({
     failures.push(...warnings);
     warnings.length = 0;
   }
+  if (workspace) {
+    for (const message of checkWorkspaceRuleCoverage(
+      root,
+      repos.map((rel) => path.resolve(root, rel)),
+    )) {
+      fail(message);
+    }
+  }
+
   return { failures, warnings, actions, fixes };
 }

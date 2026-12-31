@@ -120,16 +120,16 @@ export function checkGithubTokenRule(root, fail, file = path.join(root, 'AGENTS.
     );
   }
   const docFiles = [
-    path.join(root, 'docs', 'agents', 'security', '凭据与密钥.md'),
-    path.join(root, 'docs', 'agents.custom', 'security', '凭据与密钥.md'),
-    path.join(root, 'docs', 'agents.custom', 'private', 'security', '凭据与密钥.md'),
+    path.join(root, 'docs', 'agents', 'security', 'credentials.md'),
+    path.join(root, 'docs', 'agents.custom', 'security', 'credentials.md'),
+    path.join(root, 'docs', 'agents.custom', 'private', 'security', 'credentials.md'),
   ].filter((file) => fs.existsSync(file));
   if (docFiles.length === 0) return;
   const docs = docFiles.map((file) => readText(file));
   const doc = docs.find((text) => text.includes(GITHUB_TOKEN_SERVICE));
   if (!doc) return;
   if (!doc.includes('Administration: write')) {
-    fail('凭据与密钥.md 未说明删库/改设置所需的 Administration: write 权限');
+    fail('credentials.md 未说明删库/改设置所需的 Administration: write 权限');
   }
 }
 
@@ -333,6 +333,144 @@ const collectMarkdownFiles = (dir, seen = new Set()) => {
     }
   }
   return files;
+};
+
+export const readGitmodulesEntries = (repo) => {
+  const file = path.join(repo, '.gitmodules');
+  if (!fs.existsSync(file)) return [];
+  const entries = [];
+  let current = null;
+  for (const rawLine of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#') || line.startsWith(';')) continue;
+    const section = /^\[submodule\s+"(.+)"\]$/.exec(line);
+    if (section) {
+      current = { name: section[1] };
+      entries.push(current);
+      continue;
+    }
+    if (!current) continue;
+    const at = line.indexOf('=');
+    if (at < 0) continue;
+    const key = line.slice(0, at).trim();
+    if (key === 'path' || key === 'url' || key === 'update') {
+      current[key] = line.slice(at + 1).trim();
+    }
+  }
+  return entries.filter((entry) => entry.path);
+};
+
+export const checkRuleMountRegistrations = (repo, rel = '.') => {
+  const base = rel === '.' || !rel ? '' : `${rel}/`;
+  const entries = readGitmodulesEntries(repo);
+  const byPath = new Map(entries.map((entry) => [entry.path, entry]));
+  const declared = new Set(byPath.keys());
+  const errors = [];
+  const publicAggregate = declared.has('docs/agents');
+  const customAggregate = declared.has('docs/agents.custom');
+
+  const publicDir = path.join(repo, 'docs', 'agents');
+  if (!publicAggregate && fs.existsSync(publicDir)) {
+    for (const entry of fs.readdirSync(publicDir, { withFileTypes: true })) {
+      if (entry.name === 'AGENTS.md') continue;
+      const abs = path.join(publicDir, entry.name);
+      let stat;
+      try {
+        stat = fs.statSync(abs);
+      } catch {
+        continue;
+      }
+      if (!stat.isDirectory()) continue;
+      const posix = `docs/agents/${entry.name}`;
+      if (!declared.has(posix)) {
+        errors.push(`${base}${posix} 未在 .gitmodules 注册为规则 submodule`);
+      }
+    }
+  }
+
+  const customDir = path.join(repo, 'docs', 'agents.custom');
+  if (!customAggregate && fs.existsSync(customDir)) {
+    for (const entry of fs.readdirSync(customDir, { withFileTypes: true })) {
+      if (entry.name === 'AGENTS.md') continue;
+      const abs = path.join(customDir, entry.name);
+      let stat;
+      try {
+        stat = fs.statSync(abs);
+      } catch {
+        continue;
+      }
+      if (!stat.isDirectory()) continue;
+      if (fs.lstatSync(abs).isSymbolicLink()) continue;
+      const posix = `docs/agents.custom/${entry.name}`;
+      if (!declared.has(posix)) {
+        errors.push(`${base}${posix} 未在 .gitmodules 注册为定制规则 submodule`);
+      }
+    }
+  }
+
+  if (publicAggregate && !customAggregate) {
+    errors.push(`${base}docs/agents 缺少对应定制规则注册 docs/agents.custom`);
+  }
+  if (customAggregate && byPath.get('docs/agents.custom').update !== 'none') {
+    errors.push(`${base}docs/agents.custom 必须设置 update = none`);
+  }
+
+  const publicThemes = entries
+    .map((entry) => ({ entry, match: /^docs\/agents\/([^/]+)$/.exec(entry.path) }))
+    .filter(({ match }) => match)
+    .map(({ entry, match }) => ({ entry, theme: match[1] }));
+  const customThemes = entries
+    .map((entry) => ({ entry, match: /^docs\/agents\.custom\/([^/]+)$/.exec(entry.path) }))
+    .filter(({ match }) => match)
+    .map(({ entry, match }) => ({ entry, theme: match[1] }));
+
+  for (const { entry, theme } of publicThemes) {
+    const customPath = `docs/agents.custom/${theme}`;
+    if (!declared.has(customPath)) {
+      errors.push(`${base}公共规则 ${entry.path} 缺少对应定制规则注册 ${customPath}`);
+    }
+  }
+  for (const { entry } of customThemes) {
+    if (entry.update !== 'none') {
+      errors.push(`${base}${entry.path} 必须设置 update = none`);
+    }
+  }
+  if (
+    (publicThemes.length > 0 || customThemes.length > 0) &&
+    !declared.has('docs/agents.custom/private')
+  ) {
+    errors.push(`${base}规则挂载缺少私有规则注册 docs/agents.custom/private`);
+  }
+  return errors;
+};
+
+export const checkWorkspaceRuleCoverage = (root, repoDirs) => {
+  const requiredPublic = new Set();
+  const requiredCustom = new Set();
+  const rootAbs = path.resolve(root);
+  for (const dir of repoDirs) {
+    if (path.resolve(dir) === rootAbs) continue;
+    for (const entry of readGitmodulesEntries(dir)) {
+      const publicMatch = /^docs\/agents\/([^/]+)$/.exec(entry.path);
+      if (publicMatch) requiredPublic.add(publicMatch[1]);
+      const customMatch = /^docs\/agents\.custom\/([^/]+)$/.exec(entry.path);
+      if (customMatch) requiredCustom.add(customMatch[1]);
+    }
+  }
+  const hasRules = (theme, kind) =>
+    collectMarkdownFiles(
+      path.join(root, kind === 'custom' ? 'docs/agents.custom' : 'docs/agents', theme),
+    ).length > 0;
+  const errors = [];
+  const missingPublic = [...requiredPublic].filter((theme) => !hasRules(theme, 'public')).sort();
+  const missingCustom = [...requiredCustom].filter((theme) => !hasRules(theme, 'custom')).sort();
+  if (missingPublic.length > 0) {
+    errors.push(`母仓缺少子仓依赖的公共规则主题：${missingPublic.join(', ')}`);
+  }
+  if (missingCustom.length > 0) {
+    errors.push(`母仓缺少子仓依赖的定制规则主题：${missingCustom.join(', ')}`);
+  }
+  return errors;
 };
 
 const checkCustomDocs = (ctx) => {

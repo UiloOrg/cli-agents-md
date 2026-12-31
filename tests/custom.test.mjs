@@ -86,7 +86,7 @@ test('custom: true 默认绑定公共规则，同名定制进入索引并生成�
     /规则绑定（强制）：\n- 「项目定制」↔「公共规则」：同名 ID 必须成对读取；命中其中任一条时必须同时读取该 ID 在两组下的全部条目（无论位于必读门禁还是按需索引），缺少任一视为未执行该规则。/,
   );
   assert.ok(agents.indexOf('规则绑定（强制）') < agents.indexOf('### 公共规则'));
-  assert.match(agents, /### 项目定制[\s\S]*- `core\/a` — 项目差异：规则 A/);
+  assert.match(agents, /### 项目定制[\s\S]*- `rule-a-custom` — 项目差异：规则 A — `core\/a`/);
 });
 
 test('always 同名 ID 同时写入门禁，定制源有命中条目时仍生成绑定文本', (t) => {
@@ -108,8 +108,8 @@ test('always 同名 ID 同时写入门禁，定制源有命中条目时仍生成
     agents.includes(`- \`${path.join(root, 'docs/agents.custom/core/a.md')}\` — 启动必读全文。`),
   );
   assert.match(agents, /规则绑定（强制）：/);
-  assert.doesNotMatch(agents, /### 项目定制[\s\S]*- `core\/a` —/);
-  assert.match(agents, /### 项目定制[\s\S]*- `core\/b` — 项目差异：规则 B/);
+  assert.doesNotMatch(agents, /### 项目定制[\s\S]*- `rule-a-custom` —/);
+  assert.match(agents, /### 项目定制[\s\S]*- `rule-b-custom` — 项目差异：规则 B — `core\/b`/);
 });
 
 test('无定制文档时不生成绑定文本', (t) => {
@@ -299,7 +299,7 @@ test('target 不能是 custom 或 inline 源，文档 ID/描述/唯一性必须�
   });
   assert.ok(
     targetInlineScan.errors.some((message) =>
-      message.includes('target 不能是 inline 源：公共规则'),
+      message.includes('target 不能是整组 inline 源：公共规则'),
     ),
   );
 });
@@ -314,8 +314,8 @@ test('公开规则源仓根目录可独立构建规则文档', (t) => {
   assert.deepEqual(result.failures, []);
   const agents = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
   assert.match(agents, /### 公共规则/);
-  assert.match(agents, /- `core\/a` — 规则 A/);
-  assert.match(agents, /- `testing\/b` — 规则 B/);
+  assert.match(agents, /- `rule-a` — 规则 A — `core\/a`/);
+  assert.match(agents, /- `rule-b` — 规则 B — `testing\/b`/);
 });
 
 test('同一 target+ID 只允许一份定制，target 文档不得引用定制层路径', (t) => {

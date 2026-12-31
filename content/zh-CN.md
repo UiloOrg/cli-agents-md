@@ -20,10 +20,10 @@
 
 ## 核心优势
 
-- **文档源与类型分层**：`rules.sources` 统一扫描规则、参考、手册和记录；`kind?`（默认 `rule`）区分规则与 `reference` / `runbook` / `record`，`name` 分组、`desc?` 指导代理使用、`glob` / `exclude?` 控制范围、`inline?` 控制内联、`custom?` 标记项目定制层、`index?` 指定非规则源的生成索引路径；非规则文档区分共享与 `*.local` 本机层；不按 Skill 类型特判。
+- **文档源与索引分层**：`rules.sources` 统一扫描规则与非规则文档；`name` 分组、`desc?` 指导代理使用、`glob` / `exclude?` 控制范围、`inline?` 控制内联、`custom?` 标记项目定制层、`index?` 声明独立生成索引路径并标识外置索引非规则文档；非规则文档区分共享与 `*.local` 本机层；不按 Skill 类型特判。
 - **零配置即可使用**：省略 `sources` 使用内置默认源（项目说明、公共规则、项目定制、私有规则、项目规则、项目规则定制、本地说明、本地规则，以及共享/本机非规则源）；默认源缺失不报错，本机内容仅在本地存在时自动包含。
 - **按需读取，节省上下文**：文档 ID 取 `glob` 通配符路径段；每组只声明一次绝对基准目录，条目只写 `id — description`；按需索引不计入 `rules.limit` 正文预算（默认 16KB）；非规则文档的独立生成索引同样按需读取。
-- **非规则文档从属规则**：非规则源不进入规则索引；每篇非规则文档通过 `relatedRules` 关联规则 ID，构建器在对应规则索引条目下生成聚合指针（`↳ 参考/手册/记录：<index 路径>（相关 N 项）`），不生成前置文档总入口；无关联/悬空关联失败，`record` 必须有 `updated` 与 `verify`。
+- **非规则文档从属规则**：声明 `index` 的外置索引源不进入规则索引；每篇非规则文档通过 `relatedRules` 关联规则 ID，构建器在对应规则索引条目下生成聚合指针（`↳ 参考/手册/记录：<index 路径>（相关 N 项）`），不生成前置文档总入口；无关联/悬空关联失败。
 - **配置可移植，产物含绝对路径**：配置与规则源推荐仓库相对路径；gitignored 的 `AGENTS.md` / `CLAUDE.md` 输出绝对路径，不把机器路径写回源或配置。
 - **三级读取职责**：`always` 生成顶部必读门禁；`inline`（`true` 或选择器数组）直接输出正文；其余进入按需索引。
 - **集中预检、可复现**：配置、扫描、frontmatter、重复/冲突、基准目录、越界、未匹配与正文预算在 `build` 预检与 `check` 中报错；原子写入、幂等，`check` 只读。
@@ -32,14 +32,14 @@
 
 三种层级不仅决定生成方式，也决定文档进入 agent 上下文的时机与存活时间：
 
-| 层级                 | 生成位置                                           | 进入上下文的方式                                             | 压缩与保留                                                      | 适用内容                                     |
-| -------------------- | -------------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------- | -------------------------------------------- |
-| 内联（`inline`）     | 直接写入 `AGENTS.md` / `CLAUDE.md` 正文            | 随入口规则文档进入系统提示/高优先级上下文                    | **优先级最高**；在多数 agent 中不会被普通的上下文压缩裁剪掉     | 必须始终生效的短规则、项目说明、关键红线     |
-| 必读（`always`）     | 顶部必读门禁 + 绝对文件路径                        | agent 按门禁使用普通文件读取工具读取，作为工具结果进入上下文 | 会参与上下文压缩，可能在长会话中被摘要或裁剪                    | 操作前必读、但不必常驻上下文的规则体系与流程 |
-| 按需（索引）         | 分组索引 `id — description` + 绝对基准目录         | agent 根据 `description` 判断与当前任务相关后才读取          | 未命中不读取；命中后同样作为工具结果，可能被压缩                | 大量组件、领域规则与参考资料                 |
-| 非规则文档（`kind`） | 规则索引条目下的聚合关联指针；独立生成索引按需读取 | 命中关联规则后，先按需读取对应生成索引再读文档全文           | 与按需规则相同；索引带关联规则、问题/关键词、更新时间与核验信息 | 当前实现/接口参考、操作手册、状态记录        |
+| 层级                  | 生成位置                                           | 进入上下文的方式                                             | 压缩与保留                                                  | 适用内容                                     |
+| --------------------- | -------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------- | -------------------------------------------- |
+| 内联（`inline`）      | 直接写入 `AGENTS.md` / `CLAUDE.md` 正文            | 随入口规则文档进入系统提示/高优先级上下文                    | **优先级最高**；在多数 agent 中不会被普通的上下文压缩裁剪掉 | 必须始终生效的短规则、项目说明、关键红线     |
+| 必读（`always`）      | 顶部必读门禁 + 绝对文件路径                        | agent 按门禁使用普通文件读取工具读取，作为工具结果进入上下文 | 会参与上下文压缩，可能在长会话中被摘要或裁剪                | 操作前必读、但不必常驻上下文的文档体系与流程 |
+| 按需（索引）          | 分组索引 `id — description` + 绝对基准目录         | agent 根据 `description` 判断与当前任务相关后才读取          | 未命中不读取；命中后同样作为工具结果，可能被压缩            | 大量组件、领域规则与参考资料                 |
+| 非规则文档（`index`） | 规则索引条目下的聚合关联指针；独立生成索引按需读取 | 命中关联规则后，先按需读取对应生成索引再读文档全文           | 与按需规则相同；索引带关联规则、更新时间与核验信息          | 当前实现/接口参考、操作手册、状态记录        |
 
-因此：最关键、必须持续生效的约束放 `inline`；需要 agent 主动读取但不必常驻的规则放 `always`；体积大、按任务筛选的文档保持索引并按需读取。`rules.limit` 正文预算针对内联正文、必读门禁与构建说明，不包含按需索引。非规则文档（`reference` / `runbook` / `record`）不进入规则索引、不抢占规则层级，只作为其关联规则条目下的从属引用指向独立生成索引。
+因此：最关键、必须持续生效的约束放 `inline`；需要 agent 主动读取但不必常驻的规则放 `always`；体积大、按任务筛选的文档保持索引并按需读取。`rules.limit` 正文预算针对内联正文、必读门禁与构建说明，不包含按需索引。外置索引非规则文档不进入规则索引、不抢占规则层级，只作为其关联规则条目下的从属引用指向独立生成索引。
 
 ## 按需读取的边界与向量检索
 
@@ -51,7 +51,7 @@
 
 ## 设计思路
 
-- **统一模型 + 显式类型**：所有文档共用 `sources` 扫描、frontmatter、ID、索引与校验流程；`kind` 只在规则/参考/手册/记录之间划定语义与入口层级，不为 Skill 或说明文件维护多套扫描分支。
+- **统一模型**：所有文档共用 `sources` 扫描、frontmatter、ID、索引与校验流程；是否声明 `index` 决定规则文档或外置索引非规则文档，不为 Skill 或说明文件维护多套扫描分支。
 - **默认开箱即用，显式即全量**：不写 `sources` 使用默认源；显式 `sources` 完整接管，不做隐式合并；修改默认用 `composeConfig(defaultRules, ...)` 与 `ops` / `customize` 表达。
 - **可预测的上下文预算**：ID 只保留通配符路径段，每组基准目录只写一次；必读与 inline 正文受 `rules.limit`（默认 16KB）约束，大文档留给按需索引。
 - **稳定标准输出**：只生成 `AGENTS.md` / `CLAUDE.md`，不跟随各工具私有格式扩散；需要原生分发时与 rulesync / Ruler 组合。
@@ -78,7 +78,7 @@ pnpm exec uilo-agents-md check
 
 | 项目情况                             | 建议接入的主题                                                               |
 | ------------------------------------ | ---------------------------------------------------------------------------- |
-| 任意仓库                             | `core`：架构与仓库边界、代码与函数规范、版本与兼容、配置与规则体系           |
+| 任意仓库                             | `core`：架构与仓库边界、代码与函数规范、版本与兼容、配置与文档体系           |
 | 有单元测试、集成测试、E2E 或 CI 门禁 | `testing`：测试框架、测试环境与纪律、覆盖率、发布前必测                      |
 | 浏览器前端、页面或组件库             | `frontend`：样式、组件、文档与示例、国际化、页面、浮层、移动端、状态与骨架屏 |
 | 发布 npm 包、应用版本或部署流程      | `release`：发布与更新、运维与发布                                            |
@@ -112,9 +112,9 @@ project/
 ├── AGENTS.md                    # 由 uilo-agents-md build 生成（默认输出）
 ├── CLAUDE.md                    # 可选：配置 outputs 后生成
 ├── docs/agents/
-│   └── core/规则体系.md
+│   └── core/document-system.md
 ├── docs/agents.custom/          # 可选：项目定制（与公共规则同 ID 的差异）
-│   ├── core/规则体系.md
+│   ├── core/document-system.md
 │   └── private/                 # 可选：无公开基线的完整私有规则
 ├── docs/agents.project/         # 可选：项目独立规则
 ├── docs/agents.project.custom/  # 可选：项目规则定制（target = 项目规则）
@@ -134,7 +134,7 @@ import { defineRulesConfig } from '@uilo/config/rules';
 
 export default defineUiloConfig({
   rules: defineRulesConfig({
-    always: ['core/规则体系'],
+    always: ['core/document-system'],
     outputs: ['AGENTS.md', 'CLAUDE.md'],
   }),
 });
@@ -143,10 +143,10 @@ export default defineUiloConfig({
 ```md
 ---
 name: core-rules
-description: 在任何操作前读取的规则体系说明。
+description: 在任何操作前读取的文档体系说明。
 ---
 
-# 规则体系
+# 文档体系
 
 正文内容。
 ```
@@ -157,16 +157,19 @@ description: 在任何操作前读取的规则体系说明。
 
 在仓库根按 `uilo.config.ts` > `uilo.config.mjs` > `uilo.config.js` > `uilo.config.json` 顺序读取第一个存在的文件的 `rules` 段，不向父目录搜索；都缺失时视为空配置：
 
-| 字段         | 说明                                                                                                                                |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `always`     | 必读选择器数组：文档 ID、仓库根相对路径或仓库内绝对路径；生成“必读门禁”并输出绝对文件路径，不进入索引；重复 ID 全部命中；未命中跳过 |
-| `outputs`    | 构建输出的规则文档，仅支持 `AGENTS.md` / `CLAUDE.md`；省略默认 `['AGENTS.md']`，非法、空数组或重复会校验失败                        |
-| `sources`    | 文档源数组，每项 `{ name, desc?, glob, exclude?, inline?, custom?, optional?, kind?, index? }`；省略时使用内置默认源                |
-| `limit`      | 规则入口正文预算（UTF-8 字节，正整数）；省略默认 `16384`；只统计生成说明、必读门禁与 inline 正文                                    |
-| `totalLimit` | 生成规则文档总大小预算（UTF-8 字节，正整数，含索引与关联指针）；省略默认 `32768`                                                    |
-| `indexLimit` | 规则按需索引条目数上限（正整数）；省略默认 `120`                                                                                    |
-| `purity`     | 是否校验规则文档不含状态/记录性标记（当前实现、待实现、待办、未接入、日期、最后更新等）；布尔值，默认 `false`                       |
-| `error`      | 读取结果中的加载/配置错误；成功为 `null`                                                                                            |
+| 字段              | 说明                                                                                                                                |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `always`          | 必读选择器数组：文档 ID、仓库根相对路径或仓库内绝对路径；生成“必读门禁”并输出绝对文件路径，不进入索引；重复 ID 全部命中；未命中跳过 |
+| `outputs`         | 构建输出的规则文档，仅支持 `AGENTS.md` / `CLAUDE.md`；省略默认 `['AGENTS.md']`，非法、空数组或重复会校验失败                        |
+| `sources`         | 文档源数组，每项 `{ name, desc?, glob, exclude?, inline?, custom?, optional?, index?, relatedRules? }`；省略时使用内置默认源        |
+| `limit`           | 规则入口正文预算（UTF-8 字节，正整数）；省略默认 `16384`；只统计生成说明、必读门禁与 inline 正文                                    |
+| `totalLimit`      | 生成规则文档总大小预算（UTF-8 字节，正整数，含索引与关联指针）；省略默认 `32768`                                                    |
+| `indexLimit`      | 规则按需索引条目数上限（正整数）；省略默认 `120`                                                                                    |
+| `purity`          | 是否校验规则文档不含状态/记录性标记（当前实现、待实现、待办、未接入、日期、最后更新等）；布尔值，默认 `false`                       |
+| `locale`          | 可选当前规则语言声明（如 `zh-CN` / `en-US`）；仅声明，不隐式扫描其他语言目录                                                        |
+| `selectorAliases` | 规范选择器（ID / `.md` 路径 / glob）到当前语言实际选择器的映射；值可为字符串或字符串数组（一对多）                                  |
+| `pathAliases`     | 规范仓库路径到当前语言实际路径的映射；作用于 `always` / `inline`、source `glob` / `exclude` / `index` 与 `relatedRules`             |
+| `error`           | 读取结果中的加载/配置错误；成功为 `null`                                                                                            |
 
 规则文档正文预算默认 16384 字节，可通过 `rules.limit` 调整；`build` 预检与 `check --only rules` 超限时按 inline 源提示体积明细并失败。按需索引不计入正文预算，但仍随入口文档进入上下文并占用上下文；`rules.totalLimit`（默认 32KB）限制生成总大小，`rules.indexLimit`（默认 120）限制规则索引条目数，`rules.purity: true` 时规则文档出现状态/记录性标记会失败。
 
@@ -174,19 +177,19 @@ description: 在任何操作前读取的规则体系说明。
 rules: defineRulesConfig({
   // 可选：入口正文预算（UTF-8 字节），默认 16384；不含按需索引
   limit: 24 * 1024,
-  always: ['core/规则体系'],
+  always: ['core/document-system'],
 });
 ```
 
 ### 文档源 `rules.sources`
 
-`sources` 通过 `kind` 区分规则与非规则文档（默认 `rule`），统一按 glob 扫描；非规则文档（`reference` / `runbook` / `record`）不进入规则索引，而是挂到 `relatedRules` 指向的规则索引条目下，并生成独立按需索引：
+`sources` 通过是否声明 `index` 区分规则文档与外置索引非规则文档，统一按 glob 扫描；外置索引非规则文档不进入规则索引，而是挂到 `relatedRules` 指向的规则索引条目下，并生成独立按需索引：
 
 ```ts
 import { defineRulesConfig } from '@uilo/config/rules';
 
 rules: defineRulesConfig({
-  always: ['core/规则体系', 'docs/agents/core/代码规范.md'],
+  always: ['core/document-system', 'docs/agents/engineering/code-style.md'],
   outputs: ['AGENTS.md', 'CLAUDE.md'],
   sources: [
     { name: '项目说明', glob: 'AGENTS.project.md', inline: true },
@@ -211,7 +214,6 @@ rules: defineRulesConfig({
       name: '项目参考',
       desc: '核对架构、接口、清单与当前实现时使用（非规则）。',
       glob: 'docs/reference/**/*.md',
-      kind: 'reference',
       index: 'docs/reference/index.md',
       optional: true,
     },
@@ -219,7 +221,6 @@ rules: defineRulesConfig({
       name: '项目记录',
       desc: '仅查看进度、就绪度、缺口与状态时使用（非规则）。',
       glob: 'docs/records/**/*.md',
-      kind: 'record',
       index: 'docs/records/index.md',
       optional: true,
     },
@@ -229,10 +230,10 @@ rules: defineRulesConfig({
 
 - `name` 必填且全局唯一，是索引分组标题。
 - `desc` 可选：省略继承统一默认说明（按 description 判断相关性，命中后读取基准目录下对应文件全文）；使用方式不同（如 Skill）时覆盖该组说明；非规则源必须提供 `desc` 作为触发说明。
-- `kind` 默认 `rule`；设为 `reference` / `runbook` / `record` 时为非规则源：必须提供 `desc` 与仓库内 `.md` 相对路径 `index`（不能含通配符或 `..`），不支持 `inline` / `custom`，不进入规则索引、不参与 `always`、不能作为 `custom` target。
+- 声明 `index` 时为外置索引非规则源：必须提供 `desc` 与仓库内 `.md` 相对路径 `index`（不能含通配符或 `..`），不支持 `inline` / `custom`，不进入规则索引、不参与 `always`、不能作为 `custom` target；`kind` 字段已移除。
 - 非规则文档区分共享与本机：跨设备通用的实现、接口、流程与状态放 `docs/reference|runbooks|records` 并提交；设备路径、账号、环境差异、本机状态等放 `docs/reference.local|runbooks.local|records.local`，不提交并加入本机 ignore；共享文档不得写本机专属内容。
-- 非规则文档 frontmatter 除 `name` + `description` 外必须提供 `relatedRules`（至少一个已存在规则 ID；否则构建失败），可选 `questions`、`keywords`、`updated`、`source`、`verify`；`record` 必须提供 `updated` 与 `verify`。
-- 非规则文档只以关联指针形式出现在匹配规则的索引条目下（`↳ 参考/手册/记录：<index 路径>（相关 N 项）`，按规则聚合计数）；不生成独立前置文档总入口；生成索引文件包含关联规则、适用问题、关键词、更新时间、来源与核验信息，由 `build` 自动写入，`check --only agents` 校验缺失/过期；所有配置的 `index` 路径自动排除出扫描，生成索引不手写、不提交。
+- 非规则文档 frontmatter 遵循 Agent Skills 字段，并通过 `metadata.relatedRules`（或 source 级 `relatedRules`）关联至少一个已存在规则 ID（否则构建失败）；`metadata.updated`、`metadata.source`、`metadata.verify` 可选，供记录与核验使用。
+- 非规则文档只以关联指针形式出现在匹配规则的索引条目下（`↳ 参考/手册/记录：<index 路径>（相关 N 项）`，按规则聚合计数）；不生成独立前置文档总入口；生成索引文件包含关联规则、更新时间、来源与核验信息，由 `build` 自动写入，`check --only agents` 校验缺失/过期；所有配置的 `index` 路径自动排除出扫描，生成索引不手写、不提交。
 - `glob` 必填，支持非空字符串或字符串数组；`exclude` 可选，字符串或字符串数组；支持 `*`、`**`、`?`、`{a,b}`。
 - `glob` / `exclude` 支持仓库根相对模式或仓库内绝对模式；禁止 `~`、`..` 与越出仓库根；绝对路径越界报错。
 - 产生索引的源（`inline !== true`）必须包含通配符，且同组多个 glob 必须共享同一绝对基准目录（第一个通配符之前的静态前缀）；否则报错。
@@ -242,6 +243,24 @@ rules: defineRulesConfig({
 - 同一文档只能有一个归属：同一 source 内 inline 命中后自动退出索引；跨 source 被多个 inline 命中、被多个索引源命中，或与 `always` 冲突时报错。
 - 显式配置的源未匹配任何 `.md` 时默认报错；设 `optional: true` 允许缺失（内置默认源均为可选）。
 - `custom` 标记项目定制层：`true` 默认对应 `公共规则`，`{ target: 'source名' }` 指向其他 source；与 `inline` 互斥，target 必须是存在、非 custom、非 inline 且命中至少一个文档的规则 source；非规则源不能作为 target。详细用法见下节。
+
+### 跨语言适配（`rules.locale` / `selectorAliases` / `pathAliases`）
+
+默认配置一律使用英文规范 ID / 路径 / glob，不依赖 `name` 跨语言匹配（`name` 允许中文/本地化且仅用于当前语言内引用）。实际规则路径或语言选择器不同时，用 `selectorAliases` 将规范选择器映射到当前语言实际选择器（值可为字符串或数组，支持一对多），用 `pathAliases` 映射规范路径；`locale` 仅作语言声明，禁止隐式扫描其他语言目录。解析顺序：先匹配规范英文选择器，未命中再展开 locale 别名，最后应用内置迁移期旧中文 ID 兼容映射；`optional` 源未命中跳过，非 `optional` 源未命中报错。
+
+```ts
+rules: defineRulesConfig({
+  locale: 'zh-CN',
+  selectorAliases: {
+    'core/document-system': ['core/文档体系'],
+    'docs/agents/core/*': ['docs/agents/core/*.md'],
+  },
+  pathAliases: {
+    'docs/agents/core/task-execution.md': 'docs/agents/core/任务执行.md',
+    'docs/reference/index.md': 'docs/参考/index.md',
+  },
+});
+```
 
 ### 项目定制与接入（`rules.custom`）
 
@@ -388,9 +407,9 @@ export default defineUiloConfig({
 | 6    | 项目规则定制 | `docs/agents.project.custom/**/*.md` | `custom: { target: '项目规则' }`；排除 `README.md`/`AGENTS.md` |
 | 7    | 本地说明     | `AGENTS.local.md`                    | `inline: true`，原样内联                                       |
 | 8    | 本地规则     | `docs/agents.local/**/*.md`          | 排除 `README.md`/`AGENTS.md`                                   |
-| 9    | 项目参考     | `docs/reference/**/*.md`             | `kind: 'reference'`，生成 `docs/reference/index.md`            |
-| 10   | 操作手册     | `docs/runbooks/**/*.md`              | `kind: 'runbook'`，生成 `docs/runbooks/index.md`               |
-| 11   | 项目记录     | `docs/records/**/*.md`               | `kind: 'record'`，生成 `docs/records/index.md`                 |
+| 9    | 项目参考     | `docs/reference/**/*.md`             | 声明 `index`，生成 `docs/reference/index.md`                   |
+| 10   | 操作手册     | `docs/runbooks/**/*.md`              | 声明 `index`，生成 `docs/runbooks/index.md`                    |
+| 11   | 项目记录     | `docs/records/**/*.md`               | 声明 `index`，生成 `docs/records/index.md`                     |
 | 12   | 本地参考     | `docs/reference.local/**/*.md`       | 本机专属，不提交；生成 `docs/reference.local/index.md`         |
 | 13   | 本地手册     | `docs/runbooks.local/**/*.md`        | 本机专属，不提交；生成 `docs/runbooks.local/index.md`          |
 | 14   | 本地记录     | `docs/records.local/**/*.md`         | 本机专属，不提交；生成 `docs/records.local/index.md`           |
@@ -410,7 +429,7 @@ export default defineUiloConfig({
   rules: composeConfig(
     defaultRules,
     defineRulesConfig({
-      always: ['core/规则体系'],
+      always: ['core/document-system'],
       sources: ops(
         removeBy('name', '本地规则'),
         map((source) =>
@@ -438,7 +457,7 @@ export default defineUiloConfig({
 
 - **只改某条默认源**：用 `ops(map((source) => source.name === '公共规则' ? { ...source, ... } : source))` 精确修改，不需要复制整份列表。
 - **追加 / 删除 / 排序**：用 `ops(append(...))`、`ops(removeBy('name', '本地规则'))`、`ops(prepend(...))` 或 `customize((sources) => ...)`；数组顺序决定 inline 正文顺序与索引分组顺序。
-- **只内联组内部分文档**：在 `map` 中给目标源设置 `inline: ['security/安全基线', 'docs/agents/core/函数拆分规范.md', 'docs/agents/testing/*.md']`；未选中的文档继续进入按需索引。
+- **只内联组内部分文档**：在 `map` 中给目标源设置 `inline: ['security/baseline', 'docs/agents/engineering/function-split.md', 'docs/agents/testing/*.md']`；未选中的文档继续进入按需索引。
 - **整组内联**：把目标源改为 `inline: true`（或追加 `{ name: '常驻规则', glob: 'docs/agents/security/*.md', inline: true }`）。
 - **改必读或输出目标**：直接覆盖 `always`（ID、仓库相对路径或仓库内绝对路径）与 `outputs`（`AGENTS.md` / `CLAUDE.md`）；`defaultRules` 中 `always` 为 `[]`、`outputs` 为 `['AGENTS.md']`，并携带默认 `limit` / `totalLimit` / `indexLimit` / `purity`（`16384` / `32768` / `120` / `false`）。
 - `defaultRules` 的默认源带 `optional: true`（缺失不报错），经 `composeConfig` 修改后仍保持；新追加的源默认必填、未匹配会报错。若完全自定义 `sources`（不基于 `defaultRules`），则以书写的 `sources` 完整替换默认源。
@@ -456,9 +475,9 @@ export default defineUiloConfig({
 
 开始任何工作前必须按顺序执行，违反视为任务未完成：
 
-1. 先输出必读清单（`core/规则体系`），再开始任何操作。
+1. 先输出必读清单（`core/document-system`），再开始任何操作。
 2. 用读取工具逐个读取下列文件全文（不是摘要、不是目录、不是“系统提示里已有”）：
-   - `/abs/project/docs/agents/core/规则体系.md` — 启动必读全文。
+   - `/abs/project/docs/agents/core/document-system.md` — 启动必读全文。
 3. 上下文压缩、会话恢复或发现遗漏时，必须重新读取。
 
 ## 按需索引
@@ -469,8 +488,8 @@ export default defineUiloConfig({
 
 > 基准目录：`/abs/project/docs/agents`
 
-- `core/代码规范` — 写代码与提交前检查时读取
-- `core/规则体系` — 在新会话开始、规则冲突或修改规则时使用
+- `engineering/code-style` — 写代码与提交前检查时读取
+- `core/document-system` — 在新会话开始、规则冲突或修改规则时使用
 
 ### 项目规则
 
@@ -544,15 +563,15 @@ uilo-agents-md check [options] # 只读：运行当前目标适用的全部校�
 
 ## 规则文档构建内容
 
-| 字段            | 必填 | 约束                    | 说明                           |
-| --------------- | ---- | ----------------------- | ------------------------------ |
-| `name`          | 是   | 小写 kebab-case，≤64 字 | 文档唯一名称，用于跨源去重     |
-| `description`   | 是   | ≤1024 字                | 按需索引文案，供代理判断相关性 |
-| `license`       | 否   | 顶层字段                | 许可标识                       |
-| `compatibility` | 否   | 顶层字段                | 兼容性声明                     |
-| `metadata`      | 否   | 顶层字段                | 扩展字段唯一允许位置           |
+| 字段            | 必填 | 约束                    | 说明                                                         |
+| --------------- | ---- | ----------------------- | ------------------------------------------------------------ |
+| `name`          | 是   | ≤64 字；推荐 kebab-case | 文档唯一名称，可按语言本地化，不能含空白/路径分隔符/控制字符 |
+| `description`   | 是   | ≤1024 字                | 按需索引文案，供代理判断相关性                               |
+| `license`       | 否   | 顶层字段                | 许可标识                                                     |
+| `compatibility` | 否   | 顶层字段                | 兼容性声明                                                   |
+| `metadata`      | 否   | 顶层字段                | 扩展字段唯一允许位置                                         |
 
-- **通用文档源**：全部扫描文档统一校验 frontmatter，重复 `name`、组内重复 ID、同一文档跨索引源重复、缺少 frontmatter 均报错；inline 源有 frontmatter 时同样校验并剥离；非规则源额外校验 `kind/index/relatedRules`，记录校验 `updated/verify`。
+- **通用文档源**：全部扫描文档统一校验 frontmatter，重复 `name`、组内重复 ID、同一文档跨索引源重复、缺少 frontmatter 均报错；inline 源有 frontmatter 时同样校验并剥离；外置索引源额外校验 `index/relatedRules`（`kind` 已移除）。
 - **规则文档生成**：`build` 按 `rules.outputs` 逐个生成 `AGENTS.md` / `CLAUDE.md`，内容为生成说明、必读门禁（`always`）、inline 正文与按 `sources` 分组的规则按需索引（非规则文档只生成规则条目下的聚合关联指针），并同步写入各非规则源的独立生成索引；所有变化文件先写临时文件再原子替换，幂等且 `--dry-run` 不落盘。
 - **索引基准目录**：每个 source 分组只出现一次绝对基准目录，条目只写文档 ID + description；不同分组即使同父目录也不合并。
 - **只读边界**：`check` 不修改 `AGENTS.md` / `CLAUDE.md`、非规则生成索引或其他受版本控制的生成物；配置的规则文档或生成索引缺失/不一致按错误处理。
@@ -598,7 +617,7 @@ buildRuleDocuments(process.cwd(), entries, config);
 
 - `parseFrontmatter(text)`：解析 `---` frontmatter，返回 `{ meta, body, hash }` 或 `null`。
 - `isRulesRepo(root)`：判断是否为规则源仓库（`package.json` name 为 `agent-rules`）。
-- `collectRuleSources(root, config?, options?)`：按 `rules.sources` 扫描，返回 `{ config, groups, auxiliaryGroups, inlineBlocks, entries, auxiliaryEntries, alwaysEntries, missing, errors, stats }`；规则组含 `name`、可选 `desc`、统一绝对 `baseDir` 与按 ID / 路径排序的 `entries`，非规则组另含 `kind`/`index`；`entries` 含 `id`、`name`、`description`、`title`、`path`、`absPath`、`source`，非规则条目另含 `kind`、`relatedRules`、`questions`、`keywords`、`updated`、`docSource`、`verify`。
+- `collectRuleSources(root, config?, options?)`：按 `rules.sources` 扫描，返回 `{ config, groups, auxiliaryGroups, inlineBlocks, entries, auxiliaryEntries, alwaysEntries, missing, errors, stats }`；规则组含 `name`、可选 `desc`、统一绝对 `baseDir` 与按 ID / 路径排序的 `entries`，非规则组另含 `index`；`entries` 含 `id`、`name`、`description`、`title`、`path`、`absPath`、`source`，非规则条目另含 `relatedRules`，并可选带 `updated`、`docSource`、`verify`。
 - `collectRules(root, options?)`：扫描配置的索引文档（不含 inline 源正文），返回 `{ rules, missing, stats }`；`options` 支持 `stateDir`、`useCache`。
 - `readRulesConfig(root)`：读取并规范化 `uilo.config.*` 的 `rules` 段，返回 `{ always, outputs, sources, limit, totalLimit, indexLimit, purity, error }`；`sources` 省略时展开为内置默认源，`limit` 默认 `16384`、`totalLimit` 默认 `32768`、`indexLimit` 默认 `120`、`purity` 默认 `false`。
 - `ruleOutputFiles(config)`：返回配置的规则文档输出列表，未配置时回退 `['AGENTS.md']`。
@@ -611,7 +630,7 @@ buildRuleDocuments(process.cwd(), entries, config);
 - `buildRuleDocuments(root, rules, config, options?)`：预检配置、sources、预算与关联后按配置（或 `options.files` 覆盖）构建规则文档与非规则生成索引，返回变化文件列表；`dryRun: true` 不写盘。
 - `writeAgentsIndex(root, rules, config, file?)`：兼容的单文件写入 API，原子写入 `AGENTS.md`（或指定文件）并返回绝对路径。
 - `DEFAULT_RULE_LIMIT`：规则入口正文默认预算常量 `16384`（字节）；`DEFAULT_TOTAL_LIMIT` 为 `32768`，`DEFAULT_INDEX_LIMIT` 为 `120`。
-- `RULE_SOURCE_KINDS`：支持的文档源类型 `['rule', 'reference', 'runbook', 'record']`；`DEFAULT_PURITY_PATTERNS` 为默认规则纯度检测模式。
+- `RULE_SOURCE_KINDS`：兼容保留的文档源类型常量；`DEFAULT_PURITY_PATTERNS` 为默认规则纯度检测模式。
 - `RULE_DOCUMENT_FILES`：支持的规则文档文件名常量 `['AGENTS.md', 'CLAUDE.md']`。
 - `RULE_THEME_NAMES`：内置规则主题目录名常量。类型 `RuleSource`、`NormalizedRuleSource`、`RuleEntry`、`RuleSourceGroup`、`InlineSourceBlock`、`CollectRuleSourcesResult`、`RulesConfigResult` 等见 API 参考。
 
@@ -647,7 +666,7 @@ pnpm exec uilo-agents-md build --workspace
 
 **正文超过 `rules.limit`**：生成说明、`always` 门禁与所有 inline 正文计入预算，默认 16384 字节，可在 `rules` 配置中调整 `limit`（UTF-8 字节）；超限时先精简 inline 源或改为索引源（`inline` 省略或 `false`），只在必读门禁保留入口文件，确有需要再调高 `rules.limit`。按需索引不计入预算，但仍随入口文档进入上下文。总大小/索引条目超限分别调整 `rules.totalLimit` / `rules.indexLimit`，规则出现状态/记录词时移入非规则文档或关闭 `rules.purity`。
 
-**非规则文档/索引报错**：`kind: reference/runbook/record` 必须配置 `desc` 与独立的 `index`，文档 frontmatter 必须有 `relatedRules` 且指向已存在规则 ID；`record` 还需 `updated` 与 `verify`。修改源后运行 `uilo-agents-md build` 重建独立索引，`check --only agents` 会校验生成索引缺失或过期。
+**非规则文档/索引报错**：声明 `index` 的外置索引源必须配置 `desc` 与独立的 `index`，文档 frontmatter 必须有 `relatedRules` 且指向已存在规则 ID（`kind` 字段已移除）。修改源后运行 `uilo-agents-md build` 重建独立索引，`check --only agents` 会校验生成索引缺失或过期。
 
 **Claude Code 没读 `AGENTS.md`**：Claude Code 在同目录存在 `CLAUDE.md` 时优先读 `CLAUDE.md`；把 `outputs` 配成 `['AGENTS.md', 'CLAUDE.md']`，并确认生成物未被忽略到读取范围之外。
 
@@ -658,5 +677,5 @@ pnpm exec uilo-agents-md build --workspace
 - 规则正文遵循 Agent Skills 规范，扩展字段只能放入 `metadata`。
 - 配置与规则源推荐使用仓库根相对路径；生成的 `AGENTS.md` / `CLAUDE.md` 为本地 gitignored 产物，输出绝对路径（必读门禁与索引基准目录），不写回规则源或配置。
 - 输出文件仅由配置 `rules.outputs` 决定（`AGENTS.md` / `CLAUDE.md`），不要用脚本或手工复制替代构建。
-- `sources` 通过 `kind` 区分规则（默认 `rule`）与非规则文档（`reference` / `runbook` / `record`）：非规则源必须有 `desc` + `index`、不能 `inline`/`custom`，文档通过 `relatedRules` 挂到规则索引条目下并生成独立按需索引；不按 Skill 类型特判，不复制、不安装、不分发 Skill。
+- `sources` 通过是否声明 `index` 区分规则与外置索引非规则文档：非规则源必须有 `desc` + `index`、不能 `inline`/`custom`，文档通过 `relatedRules` 挂到规则索引条目下并生成独立按需索引；不按 Skill 类型特判，不复制、不安装、不分发 Skill。
 - 跳过扫描目录 `node_modules`、`.git`、`dist`、`build`、`coverage`、`.vitepress`、`.turbo`、`.cache` 与 `templates`。
