@@ -242,7 +242,7 @@ test('非规则源拆出规则索引，只生成一行入口和独立索引文�
   assert.deepEqual(validateRules(root).errors, []);
 });
 
-test('build 后 check 通过；参考/记录/索引变更会触发 agents check 失败并可重建', (t) => {
+test('只读 check 不依赖 ignored 索引；build 可重建索引', (t) => {
   const root = makeRoot(t);
   writeKindsFixture(root);
   const built = spawnSync(process.execPath, [cli, 'build', '--root', root, '--json'], {
@@ -255,6 +255,15 @@ test('build 后 check 通过；参考/记录/索引变更会触发 agents check 
     { encoding: 'utf8' },
   );
   assert.equal(ok.status, 0, ok.stderr || ok.stdout);
+
+  fs.rmSync(path.join(root, '.kilo/generated/reference-index.md'));
+  const missing = spawnSync(
+    process.execPath,
+    [cli, 'check', '--only', 'agents', '--root', root, '--json'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(missing.status, 0, missing.stderr || missing.stdout);
+  assert.equal(fs.existsSync(path.join(root, '.kilo/generated/reference-index.md')), false);
 
   write(
     root,
@@ -275,10 +284,8 @@ test('build 后 check 通过；参考/记录/索引变更会触发 agents check 
     [cli, 'check', '--only', 'agents', '--root', root, '--json'],
     { encoding: 'utf8' },
   );
-  assert.equal(stale.status, 1, stale.stdout);
-  assert.match(stale.stdout, /records-index\.md/);
+  assert.equal(stale.status, 0, stale.stdout);
 
-  fs.rmSync(path.join(root, '.kilo/generated/reference-index.md'));
   const rebuilt = spawnSync(process.execPath, [cli, 'build', '--root', root, '--json'], {
     encoding: 'utf8',
   });

@@ -249,7 +249,7 @@ rules: defineRulesConfig({
 - 声明 `index` 时为外置索引非规则源：必须提供 `desc` 与仓库内 `.md` 相对路径 `index`（不能含通配符或 `..`），不支持 `inline` / `custom`，不进入规则索引、不参与 `always`、不能作为 `custom` target；`kind` 字段已移除。
 - 非规则文档区分共享与本机：跨设备通用的实现、接口、流程与状态放 `docs/reference|runbooks|records` 并提交；设备路径、账号、环境差异、本机状态等放 `docs/reference.local|runbooks.local|records.local`，不提交并加入本机 ignore；共享文档不得写本机专属内容。
 - 非规则文档 frontmatter 遵循 Agent Skills 字段，并通过 `metadata.relatedRules`（或 source 级 `relatedRules`）关联至少一个已存在规则 ID（否则构建失败）；`metadata.updated`、`metadata.source`、`metadata.verify` 可选，供记录与核验使用。
-- 非规则文档只以关联指针形式出现在匹配规则的索引条目下（`↳ 参考/手册/记录：<index 路径>（相关 N 项）`，按规则聚合计数）；不生成独立前置文档总入口；生成索引文件包含关联规则、更新时间、来源与核验信息，由 `build` 自动写入，`check --only agents` 校验缺失/过期；所有配置的 `index` 路径自动排除出扫描，生成索引不手写、不提交。
+- 非规则文档只以关联指针形式出现在匹配规则的索引条目下（`↳ 参考/手册/记录：<index 路径>（相关 N 项）`，按规则聚合计数）；不生成独立前置文档总入口；生成索引文件包含关联规则、更新时间、来源与核验信息，由 `build` 自动写入；只读 `check` 在内存计算并校验其与源规则一致，不要求也不写入被忽略的索引文件；所有配置的 `index` 路径自动排除出扫描，生成索引不手写、不提交。
 - `glob` 必填，支持非空字符串或字符串数组；`exclude` 可选，字符串或字符串数组；支持 `*`、`**`、`?`、`{a,b}`。
 - `glob` / `exclude` 支持仓库根相对模式或仓库内绝对模式；禁止 `~`、`..` 与越出仓库根；绝对路径越界报错。
 - 产生索引的源（`inline !== true`）必须包含通配符，且同组多个 glob 必须共享同一绝对基准目录（第一个通配符之前的静态前缀）；否则报错。
@@ -590,8 +590,8 @@ uilo-agents-md check [options] # 只读：运行当前目标适用的全部校�
 - **通用文档源**：全部扫描文档统一校验 frontmatter，重复 `name`、组内重复 ID、同一文档跨索引源重复、缺少 frontmatter 均报错；inline 源有 frontmatter 时同样校验并剥离；外置索引源额外校验 `index/relatedRules`（`kind` 已移除）。
 - **规则文档生成**：`build` 按 `rules.outputs` 逐个生成 `AGENTS.md` / `CLAUDE.md`，内容为生成说明、必读门禁（`always`）、inline 正文与按 `sources` 分组的规则按需索引（非规则文档只生成规则条目下的聚合关联指针），并同步写入各非规则源的独立生成索引；所有变化文件先写临时文件再原子替换，幂等且 `--dry-run` 不落盘。
 - **索引基准目录**：每个 source 分组只出现一次绝对基准目录，条目只写文档 ID + description；不同分组即使同父目录也不合并。
-- **只读边界**：`check` 不修改 `AGENTS.md` / `CLAUDE.md`、非规则生成索引或其他受版本控制的生成物；配置的规则文档或生成索引缺失/不一致按错误处理。
-- **`agents` facet**：默认覆盖当前仓全部配置输出与非规则生成索引的一致性；加 `--workspace` 时同时覆盖嵌套子仓规则文档、生成索引、规则脚本 / 依赖 / submodule / project 模板检查。
+- **只读边界**：`check` 不修改 `AGENTS.md` / `CLAUDE.md`、非规则生成索引或其他受版本控制的生成物；规则文档缺失/不一致按错误处理；非规则生成索引以内存计算校验，不要求磁盘文件存在。
+- **`agents` facet**：默认覆盖当前仓全部配置输出的一致性并在内存校验非规则生成索引；加 `--workspace` 时同时覆盖嵌套子仓规则文档、规则脚本 / 依赖 / submodule / project 模板检查。
 - **`rules` facet**：覆盖规则文件校验与规则仓结构检查（主题目录、链接、submodule 挂载、project 头部、明文令牌）以及 `sources` 配置、扫描、匹配与元数据校验；规则文档校验按配置的 `outputs` 执行。
 - **`components` / `i18n` / `sub-components` facet**：组件目录结构与示例、i18n 语言包与示例文案、复合组件 `subComponents` 实现与文档；组件目标自动启用，普通仓库按需运行或通过 `--only` 显式选择。
 
@@ -682,7 +682,7 @@ pnpm exec uilo-agents-md build --workspace
 
 **正文超过 `rules.limit`**：生成说明、`always` 门禁与所有 inline 正文计入预算，默认 16384 字节，可在 `rules` 配置中调整 `limit`（UTF-8 字节）；超限时先精简 inline 源或改为索引源（`inline` 省略或 `false`），只在必读门禁保留入口文件，确有需要再调高 `rules.limit`。按需索引不计入预算，但仍随入口文档进入上下文。总大小/索引条目超限分别调整 `rules.totalLimit` / `rules.indexLimit`，规则出现状态/记录词时移入非规则文档或关闭 `rules.purity`。
 
-**非规则文档/索引报错**：声明 `index` 的外置索引源必须配置 `desc` 与独立的 `index`，文档 frontmatter 必须有 `relatedRules` 且指向已存在规则 ID（`kind` 字段已移除）。修改源后运行 `uilo-agents-md build` 重建独立索引，`check --only agents` 会校验生成索引缺失或过期。
+**非规则文档/索引报错**：声明 `index` 的外置索引源必须配置 `desc` 与独立的 `index`，文档 frontmatter 必须有 `relatedRules` 且指向已存在规则 ID（`kind` 字段已移除）。修改源后运行 `uilo-agents-md build` 重建独立索引；只读 `check` 在内存计算并校验生成索引与源规则一致，不依赖被忽略索引文件。
 
 **Claude Code 没读 `AGENTS.md`**：Claude Code 在同目录存在 `CLAUDE.md` 时优先读 `CLAUDE.md`；把 `outputs` 配成 `['AGENTS.md', 'CLAUDE.md']`，并确认生成物未被忽略到读取范围之外。
 

@@ -148,17 +148,10 @@ const syncAgentsFile = ({ repo, rel, rules, config, inlineBlocks, auxiliaryGroup
     );
   }
   const auxiliary = composeAuxiliaryIndexes(repo, auxiliaryGroups ?? []);
-  const staleAuxiliary = [];
-  for (const item of auxiliary) {
+  const staleAuxiliary = auxiliary.filter((item) => {
     const actual = fs.existsSync(item.absPath) ? fs.readFileSync(item.absPath, 'utf8') : '';
-    if (actual === item.content) continue;
-    const relFile = rel === '.' ? item.path : `${rel}/${item.path}`;
-    if (options.mode === 'check') {
-      fail(`${relFile} ${actual ? '索引与规则源不一致' : '缺少索引（运行 uilo-agents-md build）'}`);
-      continue;
-    }
-    staleAuxiliary.push({ actual, relFile });
-  }
+    return actual !== item.content;
+  });
   if (options.mode !== 'check' && staleAuxiliary.length > 0) {
     const plans = buildRuleDocuments(repo, rules, config, {
       dryRun: options.dryRun,

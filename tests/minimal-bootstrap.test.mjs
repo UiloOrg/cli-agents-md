@@ -31,6 +31,9 @@ const write = (root, rel, content) => {
   fs.writeFileSync(file, content);
 };
 
+const isolatedGitEnv = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+
 const makeRepo = (t, rules = {}) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uilo-agents-md-bootstrap-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -39,26 +42,33 @@ const makeRepo = (t, rules = {}) => {
   if (Object.keys(rules).length > 0) {
     write(root, 'uilo.config.json', JSON.stringify({ rules: { always: [], ...rules } }));
   }
-  execFileSync('git', ['init', '-q'], { cwd: root });
-  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: root });
-  execFileSync('git', ['config', 'user.email', 'test@example.invalid'], { cwd: root });
-  execFileSync('git', ['add', '-A'], { cwd: root });
-  execFileSync('git', ['commit', '-qm', 'init'], { cwd: root });
+  const env = isolatedGitEnv();
+  execFileSync('git', ['init', '-q'], { cwd: root, env });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: root, env });
+  execFileSync('git', ['config', 'user.email', 'test@example.invalid'], { cwd: root, env });
+  execFileSync('git', ['add', '-A'], { cwd: root, env });
+  execFileSync('git', ['commit', '-qm', 'init'], { cwd: root, env });
   return root;
 };
 
 const run = (root, args) =>
   spawnSync(process.execPath, [cli, ...args, '--root', root], {
     encoding: 'utf8',
+    env: isolatedGitEnv(),
   });
 
 const worktreeState = (root, file = 'AGENTS.md') =>
-  execFileSync('git', ['ls-files', '-v', '--', file], { cwd: root, encoding: 'utf8' }).trim();
+  execFileSync('git', ['ls-files', '-v', '--', file], {
+    cwd: root,
+    encoding: 'utf8',
+    env: isolatedGitEnv(),
+  }).trim();
 
 const statusFor = (root, file = 'AGENTS.md') =>
   execFileSync('git', ['status', '--porcelain', '--', file], {
     cwd: root,
     encoding: 'utf8',
+    env: isolatedGitEnv(),
   }).trim();
 
 test('最小引导构建设置 skip-worktree，状态记录在 Git index，后续不再设置', (t) => {
@@ -115,7 +125,7 @@ test('check 与 build --dry-run 不修改 skip-worktree 状态', (t) => {
 test('bootstrap 检查阻止提交生成的 AGENTS.md，配置关闭后同步放行', (t) => {
   const root = makeRepo(t);
   write(root, 'AGENTS.md', '# 生成物：由 `uilo-agents-md build` 生成\n');
-  execFileSync('git', ['add', 'AGENTS.md'], { cwd: root });
+  execFileSync('git', ['add', 'AGENTS.md'], { cwd: root, env: isolatedGitEnv() });
   const rejected = run(root, ['check', '--only', 'bootstrap', '--json']);
   assert.equal(rejected.status, 1);
   assert.equal(JSON.parse(rejected.stdout).diagnostics[0].code, 'bootstrap/staged');
