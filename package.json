@@ -1,6 +1,6 @@
 {
   "name": "@uilo/cli-agents-md",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Uilo AGENTS.md Builder and validation CLI",
   "type": "module",
   "bin": {
@@ -14,7 +14,8 @@
   },
   "files": [
     "src",
-    "locales"
+    "locales",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "format": "prettier --write .",
@@ -24,7 +25,7 @@
     "test:rules": "node src/cli.mjs check",
     "ci": "uilo-ci",
     "prepare": "simple-git-hooks",
-    "prepublishOnly": "pnpm test"
+    "prepublishOnly": "uilo-release prepublish-guard"
   },
   "devDependencies": {
     "@uilo/config": "^1.0.0",
@@ -32,7 +33,8 @@
     "lint-staged": "^15.2.11",
     "prettier": "^3.4.2",
     "simple-git-hooks": "^2.11.1",
-    "@uilo/cli-ci": "^1.0.0"
+    "@uilo/cli-ci": "^1.0.0",
+    "@uilo/cli-publish": "^1.0.0"
   },
   "engines": {
     "node": ">=24"
