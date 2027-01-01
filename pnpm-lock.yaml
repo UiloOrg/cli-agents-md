@@ -12,18 +12,18 @@ importers:
         specifier: ^1.0.0
         version: 1.0.1
       '@uilo/config':
-        specifier: ^1.0.0
+        specifier: ^1.2.0
         version: 1.2.0(@playwright/test@1.66.1)(@typescript-eslint/parser@8.79.0(eslint@9.39.5)(typescript@6.0.3))(@typescript-eslint/utils@8.79.0(eslint@9.39.5)(typescript@6.0.3))(@vitejs/plugin-vue@5.2.4(vite@6.4.6(yaml@2.9.1))(vue@3.5.49(typescript@6.0.3)))(typescript@6.0.3)(vite@6.4.6(yaml@2.9.1))(vitest@2.1.9)
       commander:
         specifier: ^12.1.0
         version: 12.1.0
     devDependencies:
       '@uilo/cli-ci':
-        specifier: ^1.0.0
-        version: 1.0.1
+        specifier: ^1.1.0
+        version: 1.1.0
       '@uilo/cli-publish':
-        specifier: ^1.0.0
-        version: 1.0.1(@playwright/test@1.66.1)(@typescript-eslint/parser@8.79.0(eslint@9.39.5)(typescript@6.0.3))(@typescript-eslint/utils@8.79.0(eslint@9.39.5)(typescript@6.0.3))(@vitejs/plugin-vue@5.2.4(vite@6.4.6(yaml@2.9.1))(vue@3.5.49(typescript@6.0.3)))(typescript@6.0.3)(vite@6.4.6(yaml@2.9.1))(vitest@2.1.9)
+        specifier: ^1.1.0
+        version: 1.1.0(@playwright/test@1.66.1)(@typescript-eslint/parser@8.79.0(eslint@9.39.5)(typescript@6.0.3))(@typescript-eslint/utils@8.79.0(eslint@9.39.5)(typescript@6.0.3))(@vitejs/plugin-vue@5.2.4(vite@6.4.6(yaml@2.9.1))(vue@3.5.49(typescript@6.0.3)))(typescript@6.0.3)(vite@6.4.6(yaml@2.9.1))(vitest@2.1.9)
       eslint:
         specifier: ^9.17.0
         version: 9.39.5
@@ -787,8 +787,8 @@ packages:
     resolution: {integrity: sha512-rmJt+BMiZnms8Ls0gQtBnNP9C9+KRxe7AVk5lViNjLu68I6uPQxstQABSA2RbGSOXbZWJvOISfIzYq0sSly2+g==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
 
-  '@uilo/cli-ci@1.0.1':
-    resolution: {integrity: sha512-J3Asl2Xn66kKuC3WasNv32Elono3S7fJEY4NGRzD2q7fSxeVkMwVtbUOWir3rUSHGDdpWhoRv23nq9wjetfwjw==}
+  '@uilo/cli-ci@1.1.0':
+    resolution: {integrity: sha512-aN9V879onicZiZv37Fgsvfr4XA1CA3qoK7BK/OAz9W1x4KZMB2KibzcHibrUDRvS4nLkn6v8AimzHlqCEdqYnw==}
     engines: {node: '>=24'}
     hasBin: true
 
@@ -796,8 +796,8 @@ packages:
     resolution: {integrity: sha512-nk5DDpBClpRmHDOufhD+j7UzYE+8NKRxySwbKWMhthSHZXHMNXGIxTd9uuItz5j3FYV5nTaWmeJEeYHJ3G1rXA==}
     engines: {node: '>=24'}
 
-  '@uilo/cli-publish@1.0.1':
-    resolution: {integrity: sha512-sn1YaR89O1Are27vdk3XuwU1FmmYcK5OPhvo1zq98vrRdXAJQgFHHKozgbjv5MdneMTvELKqseIKzs3+vrslzw==}
+  '@uilo/cli-publish@1.1.0':
+    resolution: {integrity: sha512-NfNAUoMqUgW8HtLpjjds+EhFxgXKh0CokjryfTPKkaRfdTgO9FoQSYktrxsMC+4NbOdOSaipnuB25xBrXfooSA==}
     engines: {node: '>=24'}
     hasBin: true
 
@@ -810,8 +810,8 @@ packages:
       vite: ^6.0.5
       vitest: ^2.1.8
 
-  '@uilo/i18n@1.0.1':
-    resolution: {integrity: sha512-CspzzK8yNAfVyLwrpajC7noRwjaUa5nEOJea1CZ0VhUOkJyV/7bIKHfolJeJVwExrCykY1O05i4TdFkJBrXIgw==}
+  '@uilo/i18n@1.1.0':
+    resolution: {integrity: sha512-lyAGuJ89QKVt5kvHrl0MfVPwrUbE0TetTYRwRm71koaWkhwwnGTzODzkYbdwzaOJMnvfbEhYa16Yi2cW5pv2aA==}
     engines: {node: '>=24'}
     hasBin: true
 
@@ -3339,16 +3339,16 @@ snapshots:
       '@typescript-eslint/types': 8.79.0
       eslint-visitor-keys: 5.0.1
 
-  '@uilo/cli-ci@1.0.1':
+  '@uilo/cli-ci@1.1.0':
     dependencies:
       '@uilo/cli-i18n': 1.0.1
       commander: 12.1.0
 
   '@uilo/cli-i18n@1.0.1':
     dependencies:
-      '@uilo/i18n': 1.0.1
+      '@uilo/i18n': 1.1.0
 
-  '@uilo/cli-publish@1.0.1(@playwright/test@1.66.1)(@typescript-eslint/parser@8.79.0(eslint@9.39.5)(typescript@6.0.3))(@typescript-eslint/utils@8.79.0(eslint@9.39.5)(typescript@6.0.3))(@vitejs/plugin-vue@5.2.4(vite@6.4.6(yaml@2.9.1))(vue@3.5.49(typescript@6.0.3)))(typescript@6.0.3)(vite@6.4.6(yaml@2.9.1))(vitest@2.1.9)':
+  '@uilo/cli-publish@1.1.0(@playwright/test@1.66.1)(@typescript-eslint/parser@8.79.0(eslint@9.39.5)(typescript@6.0.3))(@typescript-eslint/utils@8.79.0(eslint@9.39.5)(typescript@6.0.3))(@vitejs/plugin-vue@5.2.4(vite@6.4.6(yaml@2.9.1))(vue@3.5.49(typescript@6.0.3)))(typescript@6.0.3)(vite@6.4.6(yaml@2.9.1))(vitest@2.1.9)':
     dependencies:
       '@uilo/cli-i18n': 1.0.1
       '@uilo/config': 1.2.0(@playwright/test@1.66.1)(@typescript-eslint/parser@8.79.0(eslint@9.39.5)(typescript@6.0.3))(@typescript-eslint/utils@8.79.0(eslint@9.39.5)(typescript@6.0.3))(@vitejs/plugin-vue@5.2.4(vite@6.4.6(yaml@2.9.1))(vue@3.5.49(typescript@6.0.3)))(typescript@6.0.3)(vite@6.4.6(yaml@2.9.1))(vitest@2.1.9)
@@ -3402,7 +3402,7 @@ snapshots:
       - tsrs
       - typescript
 
-  '@uilo/i18n@1.0.1':
+  '@uilo/i18n@1.1.0':
     dependencies:
       '@formatjs/icu-messageformat-parser': 2.11.4
       commander: 12.1.0
