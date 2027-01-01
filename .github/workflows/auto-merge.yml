@@ -15,7 +15,7 @@ jobs:
       github.event.review.user.login == 'Binote' &&
       github.event.pull_request.base.ref == 'main' &&
       !github.event.pull_request.draft
-    uses: UiloOrg/ci-workflows/.github/workflows/auto-merge.yml@e32ea1f1cfac1f277aab1b8b65c52b6034d11280
+    uses: UiloOrg/ci-workflows/.github/workflows/auto-merge.yml@7f4f7fdc1b25b99676613c1c7e62586d235e3c29
     with:
       pr-number: ${{ github.event.pull_request.number }}
       reviewer: Binote
